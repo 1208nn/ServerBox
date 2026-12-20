@@ -178,6 +178,10 @@ class MainActivity: FlutterFragmentActivity() {
         }
     }
 
+    private fun runAppIcon(task: () -> Unit) {
+        AppIconManager.runSerialized(task)
+    }
+
     private fun runOnUiThreadIfAlive(action: () -> Unit) {
         runOnUiThread {
             if (!isDestroyed && !isFinishing) {
@@ -211,6 +215,16 @@ class MainActivity: FlutterFragmentActivity() {
         startKeepAlive()
         // Not Flutter's `inactive`, which a pulled-down shade also sends.
         if (::channel.isInitialized) channel.invokeMethod("activityPaused", null)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppIconManager.onActivityStarted()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AppIconManager.onActivityStopped(this, isChangingConfigurations)
     }
 
     /**
@@ -338,6 +352,44 @@ class MainActivity: FlutterFragmentActivity() {
                         val appContext = applicationContext
                         runBackground { HomeWidget.publishPreviews(appContext) }
                         result.success(null)
+                    }
+                    "getAppIcon" -> {
+                        val appContext = applicationContext
+                        runAppIcon {
+                            val current = try {
+                                AppIconManager.getCurrent(appContext)
+                            } catch (e: Exception) {
+                                runOnUiThreadIfAlive {
+                                    result.error("APP_ICON", e.message ?: e.toString(), null)
+                                }
+                                return@runAppIcon
+                            }
+                            runOnUiThreadIfAlive { result.success(current) }
+                        }
+                    }
+                    "setAppIcon" -> {
+                        val id = method.arguments as? String
+                        if (id == null || !AppIconManager.isValidId(id)) {
+                            result.error("INVALID_ARGS", "Unknown app icon id: $id", null)
+                            return@setMethodCallHandler
+                        }
+                        val appContext = applicationContext
+                        runAppIcon {
+                            val outcome = try {
+                                AppIconManager.queue(appContext, id) to null
+                            } catch (e: Exception) {
+                                null to (e.message ?: e.toString())
+                            }
+                            runOnUiThreadIfAlive {
+                                val (status, error) = outcome
+                                when {
+                                    error != null -> result.error("APP_ICON", error, null)
+                                    status == AppIconManager.QueueResult.QUEUED -> result.success("queued")
+                                    status == AppIconManager.QueueResult.CLEARED -> result.success("applied")
+                                    else -> result.error("INVALID_ARGS", "Unknown app icon id: $id", null)
+                                }
+                            }
+                        }
                     }
                     "updateTransfers" -> {
                         try {
@@ -613,6 +665,13 @@ class MainActivity: FlutterFragmentActivity() {
         runBackground {
             IncomingFiles.purgeStale(appContext)
             HomeWidget.publishPreviews(appContext)
+        }
+        runAppIcon {
+            try {
+                AppIconManager.ensureActiveAlias(appContext)
+            } catch (e: Exception) {
+                android.util.Log.w("MainActivity", "Failed to ensure active app icon: ${e.message}")
+            }
         }
 
         setupStopAllHandler()

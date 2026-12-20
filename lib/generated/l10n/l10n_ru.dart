@@ -8735,4 +8735,16 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get dockIconTip =>
       'Скрытие значка в Dock также убирает приложение из переключателя ⌘Tab и скрывает его верхнее меню. Открывайте его через значок в строке меню.';
+
+  @override
+  String get appIcon => 'Значок приложения';
+
+  @override
+  String get appIconClean => 'Минимальный';
+
+  @override
+  String get appIconPending => 'Применится при выходе из приложения';
+
+  @override
+  String get notificationPermission => 'Разрешение на уведомления';
 }

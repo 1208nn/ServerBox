@@ -10416,5 +10416,21 @@
   "dockIconTip": "Hiding the Dock icon also removes the app from the ⌘Tab switcher and hides its top menu bar. Open it from the menu bar icon.",
   "@dockIconTip": {
     "description": "Help text for the macOS Dock icon visibility setting."
+  },
+  "appIcon": "App icon",
+  "@appIcon": {
+    "description": "Setting label for choosing the launcher app icon."
+  },
+  "appIconClean": "Clean",
+  "@appIconClean": {
+    "description": "Launcher icon style: borderless minimal subject."
+  },
+  "appIconPending": "Updates when you leave the app",
+  "@appIconPending": {
+    "description": "Toast on Android indicating the icon swap is deferred until leaving the app."
+  },
+  "notificationPermission": "Notification permission",
+  "@notificationPermission": {
+    "description": "Settings row title to grant Android notification permission for background running."
   }
 }

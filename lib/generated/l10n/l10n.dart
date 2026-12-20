@@ -14824,6 +14824,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hiding the Dock icon also removes the app from the ⌘Tab switcher and hides its top menu bar. Open it from the menu bar icon.'**
   String get dockIconTip;
+
+  /// Setting label for choosing the launcher app icon.
+  ///
+  /// In en, this message translates to:
+  /// **'App icon'**
+  String get appIcon;
+
+  /// Launcher icon style: borderless minimal subject.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean'**
+  String get appIconClean;
+
+  /// Toast on Android indicating the icon swap is deferred until leaving the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates when you leave the app'**
+  String get appIconPending;
+
+  /// Settings row title to grant Android notification permission for background running.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification permission'**
+  String get notificationPermission;
 }
 
 class _AppLocalizationsDelegate
