@@ -8774,4 +8774,20 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get discoveryLocalNetworkDenied =>
       'Permite el acceso a la red local en Ajustes e inténtalo de nuevo.';
+
+  @override
+  String get dockIcon => 'Icono del Dock';
+
+  @override
+  String get dockIconShow => 'Mostrar';
+
+  @override
+  String get dockIconHideWhenClosed => 'Ocultar al cerrar';
+
+  @override
+  String get dockIconHide => 'Ocultar';
+
+  @override
+  String get dockIconTip =>
+      'Ocultar el icono del Dock también quita la app del selector ⌘Tab y oculta su barra de menús superior. Ábrela desde el icono de la barra de menús.';
 }

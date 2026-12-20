@@ -2453,5 +2453,10 @@
   "traceFailUserDecision": "لغو شد",
   "traceFailConfig": "خطای پیکربندی",
   "traceNodeLocal": "محلی",
-  "discoveryLocalNetworkDenied": "دسترسی به شبکه محلی را در تنظیمات مجاز کنید و دوباره تلاش کنید."
+  "discoveryLocalNetworkDenied": "دسترسی به شبکه محلی را در تنظیمات مجاز کنید و دوباره تلاش کنید.",
+  "dockIcon": "آیکون Dock",
+  "dockIconShow": "نمایش",
+  "dockIconHideWhenClosed": "پنهان پس از بستن",
+  "dockIconHide": "پنهان",
+  "dockIconTip": "پنهان کردن آیکون Dock برنامه را از سوئیچر ⌘Tab نیز حذف می‌کند و نوار منوی بالای صفحه را پنهان می‌سازد. آن را از آیکون نوار منو باز کنید."
 }

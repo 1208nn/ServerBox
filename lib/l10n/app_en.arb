@@ -10396,5 +10396,25 @@
   "discoveryLocalNetworkDenied": "Allow Local Network access in Settings, then try again.",
   "@discoveryLocalNetworkDenied": {
     "description": "Tip shown on iOS when LAN discovery fails because Local Network access is denied or pending."
+  },
+  "dockIcon": "Dock icon",
+  "@dockIcon": {
+    "description": "macOS setting label for controlling Dock icon visibility."
+  },
+  "dockIconShow": "Show",
+  "@dockIconShow": {
+    "description": "Dock icon mode: always show."
+  },
+  "dockIconHideWhenClosed": "Hide when closed",
+  "@dockIconHideWhenClosed": {
+    "description": "Dock icon mode: hide while the main window is closed to the menu bar."
+  },
+  "dockIconHide": "Hide",
+  "@dockIconHide": {
+    "description": "Dock icon mode: always hide."
+  },
+  "dockIconTip": "Hiding the Dock icon also removes the app from the ⌘Tab switcher and hides its top menu bar. Open it from the menu bar icon.",
+  "@dockIconTip": {
+    "description": "Help text for the macOS Dock icon visibility setting."
   }
 }

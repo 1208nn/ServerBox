@@ -8719,4 +8719,20 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get discoveryLocalNetworkDenied =>
       'Разрешите доступ к локальной сети в настройках и повторите попытку.';
+
+  @override
+  String get dockIcon => 'Значок в Dock';
+
+  @override
+  String get dockIconShow => 'Показывать';
+
+  @override
+  String get dockIconHideWhenClosed => 'Скрывать при закрытии';
+
+  @override
+  String get dockIconHide => 'Скрывать';
+
+  @override
+  String get dockIconTip =>
+      'Скрытие значка в Dock также убирает приложение из переключателя ⌘Tab и скрывает его верхнее меню. Открывайте его через значок в строке меню.';
 }

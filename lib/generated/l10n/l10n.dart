@@ -14794,6 +14794,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Allow Local Network access in Settings, then try again.'**
   String get discoveryLocalNetworkDenied;
+
+  /// macOS setting label for controlling Dock icon visibility.
+  ///
+  /// In en, this message translates to:
+  /// **'Dock icon'**
+  String get dockIcon;
+
+  /// Dock icon mode: always show.
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get dockIconShow;
+
+  /// Dock icon mode: hide while the main window is closed to the menu bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide when closed'**
+  String get dockIconHideWhenClosed;
+
+  /// Dock icon mode: always hide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide'**
+  String get dockIconHide;
+
+  /// Help text for the macOS Dock icon visibility setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Hiding the Dock icon also removes the app from the ⌘Tab switcher and hides its top menu bar. Open it from the menu bar icon.'**
+  String get dockIconTip;
 }
 
 class _AppLocalizationsDelegate

@@ -2442,5 +2442,10 @@
   "traceFailUserDecision": "Dibatalkan",
   "traceFailConfig": "Kesalahan konfig.",
   "traceNodeLocal": "Lokal",
-  "discoveryLocalNetworkDenied": "Izinkan akses Jaringan Lokal di Pengaturan, lalu coba lagi."
+  "discoveryLocalNetworkDenied": "Izinkan akses Jaringan Lokal di Pengaturan, lalu coba lagi.",
+  "dockIcon": "Ikon Dock",
+  "dockIconShow": "Tampilkan",
+  "dockIconHideWhenClosed": "Sembunyikan saat ditutup",
+  "dockIconHide": "Sembunyikan",
+  "dockIconTip": "Menyembunyikan ikon Dock juga menghapus aplikasi dari pengalih ⌘Tab dan menyembunyikan bilah menu atasnya. Buka melalui ikon bilah menu."
 }

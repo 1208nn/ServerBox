@@ -2442,5 +2442,10 @@
   "traceFailUserDecision": "Geannuleerd",
   "traceFailConfig": "Configuratiefout",
   "traceNodeLocal": "Lokaal",
-  "discoveryLocalNetworkDenied": "Sta toegang tot het lokale netwerk toe in Instellingen en probeer het opnieuw."
+  "discoveryLocalNetworkDenied": "Sta toegang tot het lokale netwerk toe in Instellingen en probeer het opnieuw.",
+  "dockIcon": "Dock-icoon",
+  "dockIconShow": "Tonen",
+  "dockIconHideWhenClosed": "Verbergen bij sluiten",
+  "dockIconHide": "Verbergen",
+  "dockIconTip": "Het verbergen van het Dock-icoon verwijdert de app ook uit de ⌘Tab-wisselaar en verbergt de menubalk bovenaan. Open de app via het menubalkicoon."
 }

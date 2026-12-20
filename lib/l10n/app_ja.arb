@@ -2442,5 +2442,10 @@
   "traceFailUserDecision": "キャンセル",
   "traceFailConfig": "設定エラー",
   "traceNodeLocal": "ローカル",
-  "discoveryLocalNetworkDenied": "設定でローカルネットワークへのアクセスを許可してから、もう一度お試しください。"
+  "discoveryLocalNetworkDenied": "設定でローカルネットワークへのアクセスを許可してから、もう一度お試しください。",
+  "dockIcon": "Dock アイコン",
+  "dockIconShow": "表示",
+  "dockIconHideWhenClosed": "閉じた時は非表示",
+  "dockIconHide": "非表示",
+  "dockIconTip": "Dock アイコンを非表示にすると、⌘Tab スイッチャーからも除外され、画面上部のメニューバーも非表示になります。メニューバーのアイコンから開けます。"
 }

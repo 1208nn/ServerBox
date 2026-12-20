@@ -2442,5 +2442,10 @@
   "traceFailUserDecision": "Cancelado",
   "traceFailConfig": "Error de config.",
   "traceNodeLocal": "Local",
-  "discoveryLocalNetworkDenied": "Permite el acceso a la red local en Ajustes e inténtalo de nuevo."
+  "discoveryLocalNetworkDenied": "Permite el acceso a la red local en Ajustes e inténtalo de nuevo.",
+  "dockIcon": "Icono del Dock",
+  "dockIconShow": "Mostrar",
+  "dockIconHideWhenClosed": "Ocultar al cerrar",
+  "dockIconHide": "Ocultar",
+  "dockIconTip": "Ocultar el icono del Dock también quita la app del selector ⌘Tab y oculta su barra de menús superior. Ábrela desde el icono de la barra de menús."
 }

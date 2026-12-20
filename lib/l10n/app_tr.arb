@@ -2442,5 +2442,10 @@
   "traceFailUserDecision": "İptal edildi",
   "traceFailConfig": "Yapılandırma hatası",
   "traceNodeLocal": "Yerel",
-  "discoveryLocalNetworkDenied": "Ayarlar'da Yerel Ağ erişimine izin verin ve tekrar deneyin."
+  "discoveryLocalNetworkDenied": "Ayarlar'da Yerel Ağ erişimine izin verin ve tekrar deneyin.",
+  "dockIcon": "Dock simgesi",
+  "dockIconShow": "Göster",
+  "dockIconHideWhenClosed": "Kapatınca gizle",
+  "dockIconHide": "Gizle",
+  "dockIconTip": "Dock simgesini gizlemek uygulamayı ⌘Tab değiştiricisinden de kaldırır ve üst menü çubuğunu gizler. Menü çubuğu simgesinden açabilirsiniz."
 }
