@@ -281,7 +281,9 @@ extension _Actions on _SshDiscoveryViewState {
       );
       await notifier.save(
         null,
-        server.spi,
+        server.spi.copyWith(
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+        ),
         ownedCredentials: server.credentials,
         ownedNodes: server.nodes,
         pendingTailscaleNodes: {
@@ -307,7 +309,7 @@ extension _Actions on _SshDiscoveryViewState {
           id: id,
           name: Platform.localHostname,
           routes: [ServerRoute(nodeId: local.id)],
-        ),
+        ).withJoinTimestamp(),
         ownedNodes: [local],
       );
       return true;

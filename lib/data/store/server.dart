@@ -74,7 +74,10 @@ class ServerStore extends EntityStore<Spi> {
     if (fetchOneRaw(incoming.id) != null) return incoming;
     final named = fetch().where((server) => server.name == incoming.name);
     if (named.length != 1) return incoming;
-    return incoming.copyWith(id: named.first.id);
+    return incoming.copyWith(
+      id: named.first.id,
+      createdAt: incoming.createdAt ?? named.first.createdAt,
+    );
   }
 
   @override
@@ -204,6 +207,7 @@ class ServerStore extends EntityStore<Spi> {
               pwd: row['wol_pwd'] as String?,
             ),
       custom: _customOf(row),
+      createdAt: row['created_at'] as int?,
     );
   }
 
@@ -559,6 +563,12 @@ class ServerStore extends EntityStore<Spi> {
     try {
       runStoreTransaction(() {
         final at = SyncClock.now();
+        final priorCreatedAt = <String, int>{
+          for (final row in db.select(
+            'SELECT id, created_at FROM server WHERE created_at IS NOT NULL;',
+          ))
+            row['id'] as String: row['created_at'] as int,
+        };
         final nodeSync = SyncedTable('node');
         final credSync = SyncedTable('credential');
         for (final row in db.select(
@@ -629,8 +639,14 @@ class ServerStore extends EntityStore<Spi> {
         ];
 
         for (final item in remapped) {
-          _writeServerRowAndChildren(item.base);
-          synced.stamp(item.base.id, at: at);
+          final base = item.base.createdAt != null
+              ? item.base
+              : switch (priorCreatedAt[item.base.id]) {
+                  final ts? => item.base.copyWith(createdAt: ts),
+                  null => item.base,
+                };
+          _writeServerRowAndChildren(base);
+          synced.stamp(base.id, at: at);
         }
         for (final item in _topologicalLegacyOrder(remapped)) {
           _applyLegacyLiftData(item, strict: false, at: at);
@@ -849,9 +865,18 @@ class ServerStore extends EntityStore<Spi> {
     _writeServerRowAndChildren(item);
   }
 
+  int? _storedCreatedAt(String id) {
+    final rows = db.select('SELECT created_at FROM server WHERE id = ?;', [id]);
+    if (rows.isEmpty) return null;
+    return rows.single['created_at'] as int?;
+  }
+
   void _writeServerRowAndChildren(Spi item) {
     final custom = item.custom;
     final usage = item.sshUsage;
+    // Preserve an existing non-null `created_at` when an update comes from a
+    // pre-v57 peer/backup or a caller that did not carry `createdAt`.
+    final createdAt = item.createdAt ?? _storedCreatedAt(item.id);
     const columns = [
       'id',
       'name',
@@ -875,6 +900,7 @@ class ServerStore extends EntityStore<Spi> {
       'geo_lat',
       'geo_lon',
       'disk_counts_network',
+      'created_at',
     ];
     upsert(columns, [
       item.id,
@@ -899,6 +925,7 @@ class ServerStore extends EntityStore<Spi> {
       custom?.geo?.lat,
       custom?.geo?.lon,
       (custom?.diskCountsNetwork ?? false) ? 1 : 0,
+      createdAt,
     ]);
 
     for (final t in const [
