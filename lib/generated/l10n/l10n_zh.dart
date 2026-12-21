@@ -7034,6 +7034,26 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get routeFlattenResetCredential => '重置缺失凭据';
+
+  @override
+  String get pluginSources => '来源';
+
+  @override
+  String get pluginOfficial => '官方';
+
+  @override
+  String get pluginAutoUpdate => '自动更新';
+
+  @override
+  String get pluginAddSource => '添加来源';
+
+  @override
+  String get pluginSourceAlreadyOfficial => '此 URL 已是官方目录';
+
+  @override
+  String pluginSourceLimitReached(int count) {
+    return '已达到自定义来源上限（$count）';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -14071,4 +14091,24 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get routeFlattenResetCredential => '重設缺失憑證';
+
+  @override
+  String get pluginSources => '來源';
+
+  @override
+  String get pluginOfficial => '官方';
+
+  @override
+  String get pluginAutoUpdate => '自動更新';
+
+  @override
+  String get pluginAddSource => '新增來源';
+
+  @override
+  String get pluginSourceAlreadyOfficial => '此 URL 已是官方目錄';
+
+  @override
+  String pluginSourceLimitReached(int count) {
+    return '已達到自訂來源上限（$count）';
+  }
 }

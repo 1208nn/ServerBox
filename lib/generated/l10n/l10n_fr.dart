@@ -7555,4 +7555,25 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get routeFlattenResetCredential =>
       'Réinitialiser l\'identifiant manquant';
+
+  @override
+  String get pluginSources => 'Sources';
+
+  @override
+  String get pluginOfficial => 'Officiel';
+
+  @override
+  String get pluginAutoUpdate => 'Mise à jour auto';
+
+  @override
+  String get pluginAddSource => 'Ajouter une source';
+
+  @override
+  String get pluginSourceAlreadyOfficial =>
+      'Cette URL est déjà le catalogue officiel';
+
+  @override
+  String pluginSourceLimitReached(int count) {
+    return 'Nombre maximal de $count sources personnalisées atteint';
+  }
 }

@@ -7404,4 +7404,24 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get routeFlattenResetCredential => 'Çatışmayan məlumatı sıfırla';
+
+  @override
+  String get pluginSources => 'Mənbələr';
+
+  @override
+  String get pluginOfficial => 'Rəsmi';
+
+  @override
+  String get pluginAutoUpdate => 'Avto-yeniləmə';
+
+  @override
+  String get pluginAddSource => 'Mənbə əlavə et';
+
+  @override
+  String get pluginSourceAlreadyOfficial => 'Bu URL artıq rəsmi kataloqdur';
+
+  @override
+  String pluginSourceLimitReached(int count) {
+    return 'Maksimum $count fərdi mənbə limitinə çatıldı';
+  }
 }

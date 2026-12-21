@@ -2083,5 +2083,11 @@
   "routeFlattenUnavailable": "Itinéraire non pris en charge effacé",
   "routeFlattenEnableRoute": "Activer l'itinéraire",
   "routeFlattenClearedCertPin": "Effacer le certificat épinglé",
-  "routeFlattenResetCredential": "Réinitialiser l'identifiant manquant"
+  "routeFlattenResetCredential": "Réinitialiser l'identifiant manquant",
+  "pluginSources": "Sources",
+  "pluginOfficial": "Officiel",
+  "pluginAutoUpdate": "Mise à jour auto",
+  "pluginAddSource": "Ajouter une source",
+  "pluginSourceAlreadyOfficial": "Cette URL est déjà le catalogue officiel",
+  "pluginSourceLimitReached": "Nombre maximal de {count} sources personnalisées atteint"
 }

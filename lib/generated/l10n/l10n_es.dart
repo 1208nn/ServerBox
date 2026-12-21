@@ -7548,4 +7548,25 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get routeFlattenResetCredential => 'Restablecer credencial faltante';
+
+  @override
+  String get pluginSources => 'Orígenes';
+
+  @override
+  String get pluginOfficial => 'Oficial';
+
+  @override
+  String get pluginAutoUpdate => 'Actualización automática';
+
+  @override
+  String get pluginAddSource => 'Añadir origen';
+
+  @override
+  String get pluginSourceAlreadyOfficial =>
+      'Esta URL ya es el catálogo oficial';
+
+  @override
+  String pluginSourceLimitReached(int count) {
+    return 'Se alcanzó el máximo de $count orígenes personalizados';
+  }
 }

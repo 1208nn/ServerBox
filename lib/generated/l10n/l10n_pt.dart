@@ -7516,4 +7516,24 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get routeFlattenResetCredential => 'Redefinir credencial ausente';
+
+  @override
+  String get pluginSources => 'Fontes';
+
+  @override
+  String get pluginOfficial => 'Oficial';
+
+  @override
+  String get pluginAutoUpdate => 'Atualização automática';
+
+  @override
+  String get pluginAddSource => 'Adicionar fonte';
+
+  @override
+  String get pluginSourceAlreadyOfficial => 'Esta URL já é o catálogo oficial';
+
+  @override
+  String pluginSourceLimitReached(int count) {
+    return 'Limite máximo de $count fontes personalizadas atingido';
+  }
 }

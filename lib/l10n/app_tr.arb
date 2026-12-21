@@ -2083,5 +2083,11 @@
   "routeFlattenUnavailable": "Desteklenmeyen rota temizlendi",
   "routeFlattenEnableRoute": "Rotayı etkinleştir",
   "routeFlattenClearedCertPin": "Sabitlenen sertifikayı temizle",
-  "routeFlattenResetCredential": "Eksik kimlik bilgisini sıfırla"
+  "routeFlattenResetCredential": "Eksik kimlik bilgisini sıfırla",
+  "pluginSources": "Kaynaklar",
+  "pluginOfficial": "Resmi",
+  "pluginAutoUpdate": "Otomatik güncelleme",
+  "pluginAddSource": "Kaynak ekle",
+  "pluginSourceAlreadyOfficial": "Bu URL zaten resmi katalog",
+  "pluginSourceLimitReached": "En fazla {count} özel kaynak sınırına ulaşıldı"
 }

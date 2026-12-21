@@ -2083,5 +2083,11 @@
   "routeFlattenUnavailable": "지원되지 않는 경로가 초기화됨",
   "routeFlattenEnableRoute": "경로 활성화",
   "routeFlattenClearedCertPin": "고정 인증서 해제",
-  "routeFlattenResetCredential": "누락된 자격 증명 초기화"
+  "routeFlattenResetCredential": "누락된 자격 증명 초기화",
+  "pluginSources": "소스",
+  "pluginOfficial": "공식",
+  "pluginAutoUpdate": "자동 업데이트",
+  "pluginAddSource": "소스 추가",
+  "pluginSourceAlreadyOfficial": "이 URL은 이미 공식 카탈로그입니다",
+  "pluginSourceLimitReached": "사용자 지정 소스 최대 개수({count})에 도달했습니다"
 }
