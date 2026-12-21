@@ -347,9 +347,11 @@ final class PluginCatalog {
   static const maxEntries = 200;
   static const maxCustomSources = 20;
 
-  /// First-party Ed25519 key IDs trusted for official catalog entries (must
-  /// stay aligned with `crates/sbm_app_runtime/src/sign.rs`).
-  static const trustedFirstPartyKeys = <String>{'serverbox-2026'};
+  /// First-party ML-DSA-87 (FIPS 204) key IDs trusted for official catalog
+  /// entries (must stay aligned with `crates/sbm_app_runtime/src/sign.rs`).
+  static const trustedFirstPartyKeys = <String>{
+    'serverbox-plugin-mldsa87-2026',
+  };
 
   /// Chooses the base URI for resolving relative `.fsba` links in a catalog
   /// index. Same-origin redirects (e.g. canonical directory or HTTP->HTTPS)

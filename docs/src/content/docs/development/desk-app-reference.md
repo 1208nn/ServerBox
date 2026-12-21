@@ -168,7 +168,7 @@ Monitor checks the manifest, the sizes (bundle 20 MiB, backend 20 MiB) and the
 paths (no `..`, no links), and refuses a backend it cannot compile
 (`invalidBackend`) or an API 1 core module (`unsupportedApi`).
 
-- **Signatures.** `SIGNATURE` (`{ key, signature }`) is an ed25519 signature
+- **Signatures.** `SIGNATURE` (`{ key, signature }`) is a FIPS 204 ML-DSA-87 signature
   over the SHA-256 of the package's listing: `<sha256>  <path>` for every
   other file, sorted, as `sha256sum` writes it. A package signed with an
   unknown key, or not signed, installs as from an unknown publisher; a

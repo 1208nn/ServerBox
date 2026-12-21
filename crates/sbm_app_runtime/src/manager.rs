@@ -1091,9 +1091,7 @@ impl PluginManager {
             .get(id)
             .and_then(|p| p.signer.as_deref())
             .or_else(|| st.unresolved.get(id).and_then(|u| u.record.signer.as_deref()));
-        if let Some(prev) = prev_signer
-            && new_signer.as_deref() != Some(prev)
-        {
+        if !crate::sign::replaces(prev_signer, new_signer.as_deref()) {
             return Err(ManagerError::PublisherChanged);
         }
         Ok(())
