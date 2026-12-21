@@ -7423,4 +7423,15 @@ class AppLocalizationsTr extends AppLocalizations {
   String pluginSourceLimitReached(int count) {
     return 'En fazla $count özel kaynak sınırına ulaşıldı';
   }
+
+  @override
+  String get syncKeyUpgradePq => 'Eşitleme anahtarını PQ\'ya yükselt';
+
+  @override
+  String get syncKeyUpgradeHint =>
+      'ML-KEM-768 + X25519\'a yükseltmek için değiştirin';
+
+  @override
+  String get syncKeyPqCompatTip =>
+      'Yeni veriler ML-KEM-768 + X25519 kullanır. Diğer cihazların eşitlemeden önce güncellenmesi gerekir; eski veriler en fazla 3 anahtar yenilemesine kadar okunabilir kalır. Çevrimdışı şifre çözme için age ≥ 1.3.0 gerekir.';
 }

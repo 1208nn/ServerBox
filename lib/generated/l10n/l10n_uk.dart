@@ -7507,4 +7507,15 @@ class AppLocalizationsUk extends AppLocalizations {
   String pluginSourceLimitReached(int count) {
     return 'Досягнуто максимуму власних джерел ($count)';
   }
+
+  @override
+  String get syncKeyUpgradePq => 'Оновити ключ синхронізації до PQ';
+
+  @override
+  String get syncKeyUpgradeHint =>
+      'Замініть для переходу на ML-KEM-768 + X25519';
+
+  @override
+  String get syncKeyPqCompatTip =>
+      'Нові дані використовують ML-KEM-768 + X25519. Інші пристрої мають оновитися перед синхронізацією; старі дані залишаються читабельними в межах останніх 3 ротацій ключа. Для офлайн-розшифрування потрібен age ≥ 1.3.0.';
 }

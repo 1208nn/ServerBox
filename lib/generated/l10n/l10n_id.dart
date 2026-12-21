@@ -7418,4 +7418,14 @@ class AppLocalizationsId extends AppLocalizations {
   String pluginSourceLimitReached(int count) {
     return 'Batas maksimum $count sumber kustom tercapai';
   }
+
+  @override
+  String get syncKeyUpgradePq => 'Tingkatkan kunci sinkronisasi ke PQ';
+
+  @override
+  String get syncKeyUpgradeHint => 'Ganti untuk beralih ke ML-KEM-768 + X25519';
+
+  @override
+  String get syncKeyPqCompatTip =>
+      'Data baru menggunakan ML-KEM-768 + X25519. Perangkat lain harus diperbarui sebelum menyinkronkan; data lama tetap dapat dibaca hingga 3 rotasi kunci. Dekripsi luring memerlukan age ≥ 1.3.0.';
 }

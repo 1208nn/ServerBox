@@ -7161,4 +7161,14 @@ class AppLocalizationsKo extends AppLocalizations {
   String pluginSourceLimitReached(int count) {
     return '사용자 지정 소스 최대 개수($count)에 도달했습니다';
   }
+
+  @override
+  String get syncKeyUpgradePq => '동기화 키를 PQ로 업그레이드';
+
+  @override
+  String get syncKeyUpgradeHint => '교체하여 ML-KEM-768 + X25519로 전환';
+
+  @override
+  String get syncKeyPqCompatTip =>
+      '새 데이터는 ML-KEM-768 + X25519를 사용합니다. 다른 기기는 동기화 전에 앱을 업데이트해야 하며, 최근 3회 키 교체 범위의 기존 데이터는 계속 읽을 수 있습니다. 오프라인 복호화에는 age ≥ 1.3.0이 필요합니다.';
 }

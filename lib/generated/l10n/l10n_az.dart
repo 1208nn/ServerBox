@@ -7424,4 +7424,15 @@ class AppLocalizationsAz extends AppLocalizations {
   String pluginSourceLimitReached(int count) {
     return 'Maksimum $count fərdi mənbə limitinə çatıldı';
   }
+
+  @override
+  String get syncKeyUpgradePq => 'Sinxronizasiya açarını PQ-ya yüksəlt';
+
+  @override
+  String get syncKeyUpgradeHint =>
+      'ML-KEM-768 + X25519-a yüksəltmək üçün dəyişdirin';
+
+  @override
+  String get syncKeyPqCompatTip =>
+      'Yeni məlumatlar ML-KEM-768 + X25519 istifadə edir. Digər cihazlar əvvəlcə tətbiqi yeniləməlidir; köhnə məlumatlar ən çoxu 3 açar yenilənməsinə qədər oxunaqlı qalır. Oflayn deşifrə üçün age ≥ 1.3.0 lazımdır.';
 }

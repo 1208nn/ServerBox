@@ -7489,4 +7489,15 @@ class AppLocalizationsFa extends AppLocalizations {
   String pluginSourceLimitReached(int count) {
     return 'حداکثر $count منبع سفارشی مجاز است';
   }
+
+  @override
+  String get syncKeyUpgradePq => 'ارتقای کلید همگام‌سازی به PQ';
+
+  @override
+  String get syncKeyUpgradeHint =>
+      'برای ارتقا به ML-KEM-768 + X25519 جایگزین کنید';
+
+  @override
+  String get syncKeyPqCompatTip =>
+      'داده‌های جدید از ML-KEM-768 + X25519 استفاده می‌کنند. دستگاه‌های دیگر باید پیش از همگام‌سازی به‌روزرسانی شوند؛ داده‌های قبلی تا ۳ چرخش کلید خواندنی می‌مانند. رمزگشایی آفلاین به age ≥ 1.3.0 نیاز دارد.';
 }

@@ -7536,4 +7536,15 @@ class AppLocalizationsPt extends AppLocalizations {
   String pluginSourceLimitReached(int count) {
     return 'Limite máximo de $count fontes personalizadas atingido';
   }
+
+  @override
+  String get syncKeyUpgradePq => 'Atualizar chave de sincronização para PQ';
+
+  @override
+  String get syncKeyUpgradeHint =>
+      'Substituir para migrar para ML-KEM-768 + X25519';
+
+  @override
+  String get syncKeyPqCompatTip =>
+      'Novos dados usam ML-KEM-768 + X25519. Outros dispositivos devem atualizar antes de sincronizar; dados antigos continuam legíveis por até 3 rotações de chave. A descriptografia offline requer age ≥ 1.3.0.';
 }

@@ -7564,4 +7564,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String pluginSourceLimitReached(int count) {
     return 'Maximal $count benutzerdefinierte Quellen erreicht';
   }
+
+  @override
+  String get syncKeyUpgradePq => 'Sync-Schlüssel auf PQ aktualisieren';
+
+  @override
+  String get syncKeyUpgradeHint =>
+      'Ersetzen, um auf ML-KEM-768 + X25519 zu wechseln';
+
+  @override
+  String get syncKeyPqCompatTip =>
+      'Neue Daten nutzen ML-KEM-768 + X25519. Andere Geräte müssen zuerst aktualisiert werden; ältere Daten bleiben bis zu 3 Schlüsselrotationen lang lesbar. Offline-Entschlüsselung erfordert age ≥ 1.3.0.';
 }

@@ -7054,6 +7054,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String pluginSourceLimitReached(int count) {
     return '已达到自定义来源上限（$count）';
   }
+
+  @override
+  String get syncKeyUpgradePq => '升级同步密钥至抗量子';
+
+  @override
+  String get syncKeyUpgradeHint => '更换以升级为 ML-KEM-768 + X25519';
+
+  @override
+  String get syncKeyPqCompatTip =>
+      '新数据使用 ML-KEM-768 + X25519。其他设备需先更新应用，最近 3 次密钥轮换内的旧数据仍可解密。离线解密需 age ≥ 1.3.0。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -14111,4 +14121,14 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String pluginSourceLimitReached(int count) {
     return '已達到自訂來源上限（$count）';
   }
+
+  @override
+  String get syncKeyUpgradePq => '升級同步金鑰至抗量子';
+
+  @override
+  String get syncKeyUpgradeHint => '更換以升級為 ML-KEM-768 + X25519';
+
+  @override
+  String get syncKeyPqCompatTip =>
+      '新資料使用 ML-KEM-768 + X25519。其他裝置需先更新應用程式，最近 3 次金鑰輪換內的舊資料仍可解密。離線解密需 age ≥ 1.3.0。';
 }
