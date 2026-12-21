@@ -84,7 +84,14 @@ void main() {
     expect(find.byIcon(Icons.memory), findsOneWidget);
     expect(find.byIcon(Icons.warning), findsOneWidget);
     expect(find.byIcon(Icons.pause), findsOneWidget);
-    expect(find.byType(Opacity), findsOneWidget);
+    expect(find.byType(Opacity), findsNothing);
+    final idleTheme = tester.widget<IconTheme>(
+      find.ancestor(
+        of: find.byIcon(Icons.pause),
+        matching: find.byType(IconTheme),
+      ).first,
+    );
+    expect(idleTheme.data.color?.a, closeTo(0.55, 0.01));
   });
 
   testWidgets('StatusCardActionSlot invokes onPressed only when not in selection mode', (

@@ -608,7 +608,7 @@ extension _Bar on _ServerPageState {
     if (Stores.setting.globeGuided.fetch()) return;
     if (!Stores.setting.globeEnabled.fetch()) return;
     // Long enough for the launch notices to be up if there are any, so the
-    // `isCurrent` check below has something to see. They are dialogs on the
+    // `isOnScreen` check below has something to see. They are dialogs on the
     // root navigator and the guide draws above every route, so it would cover
     // one rather than wait for it.
     _globeGuideTimer = Timer(

@@ -4,9 +4,12 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/capabilities.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/node.dart';
@@ -51,44 +54,66 @@ class ServerOpenFuncBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // What the row draws, not the whole state: the status poll replaces that
     // every few seconds.
-    final (:spi, :access, :hasContent, :displayIp) = ref.watch(
-      serverProvider(id).select(
-        (s) => (
+    final (:spi, :access, :hasContent, :targetOs, :displayIp) = ref.watch(
+      serverProvider(id).select((s) {
+        final content = serverDetailHasContent(s);
+        return (
           spi: s.spi,
           access: s.agentAccess,
-          hasContent: serverDetailHasContent(s),
+          hasContent: content,
+          targetOs: knownServerOs(
+            s.status,
+            isLocal: SpiRouteQuery.isLocalServer(s.spi),
+          ),
           displayIp: topStrip ? _pickDisplayIp(s) : null,
-        ),
-      ),
+        );
+      }),
     );
     final (entries: btns, any: any) = serverDetailFuncBtnsOf(
       spi,
       access,
       hasContent: hasContent,
     );
+    final hasShellAccess = ServerCapabilities.ofSpi(
+      spi,
+      granted: access,
+    ).shell;
+    final hasUiPlugins = ref.watch(
+      pluginsProvider.select(
+        (s) =>
+            s.asData?.value.runnableUi
+                .forServer(targetOs: targetOs, hasShellAccess: hasShellAccess)
+                .isNotEmpty ??
+            false,
+      ),
+    );
     // A machine with nothing to show yet keeps the row, greyed: the
     // entries have not gone away, there is simply no connection to do any
     // of them through, and the positions are worth keeping. A machine that
     // is reachable and can serve none of them has no row — what belongs in
     // its place is the page's own explanation.
-    final show = hasContent ? any : btns.isNotEmpty;
+    final show = hasUiPlugins || (hasContent ? any : btns.isNotEmpty);
     if (!show) return const SizedBox.shrink();
     // Rises/drops with the card rather than arriving on its own once the
     // movement is over. With less motion asked for it fades where it is.
     final rise = context.reduceMotion
         ? 0.0
-        : (topStrip ? -kTopFuncStripHeight * 0.35 : kFuncBarHeight * 0.5);
+        : (topStrip
+              ? -kTopFuncStripHeight * 0.35
+              : funcBarHeightOf(context) +
+                    MediaQuery.paddingOf(context).bottom +
+                    24);
     return AnimatedBuilder(
       animation: open,
       child: RepaintBoundary(
-        child: HideOnScroll.driven(
+        child: SlideHideBar.driven(
           visible: topStrip ? _kAlwaysVisible : visible,
-          enterDelay: Duration.zero,
-          enterDuration: Duration.zero,
           child: ServerFuncBar(
             spi: spi,
             btns: btns,
             topStrip: topStrip,
+            targetOs: targetOs,
+            hasShellAccess: hasShellAccess,
             trailing: displayIp == null
                 ? null
                 : _TopPublicIpPill(key: ValueKey(id), id: id, ip: displayIp),
@@ -97,15 +122,19 @@ class ServerOpenFuncBar extends ConsumerWidget {
       ),
       builder: (_, child) {
         final t = open.value;
-        // Keep identical layer structure from t < 1 to t == 1 so `ServerFuncBar`
-        // keeps its element identity across the whole open/close transition.
-        return Opacity(
-          opacity: t.clamp(0.0, 1.0),
-          child: Transform.translate(
-            offset: Offset(0, (1 - t) * rise),
-            child: child,
-          ),
+        final hidden = t <= 0.01;
+        final translated = Transform.translate(
+          offset: Offset(0, (1 - t) * rise),
+          child: IgnorePointer(ignoring: hidden, child: child),
         );
+        // Only apply Opacity to the solid topStrip; floatingDock carries a
+        // BackdropFilter and sliding it avoids a full-size offscreen saveLayer.
+        final visual = topStrip
+            ? Opacity(opacity: t.clamp(0.0, 1.0), child: translated)
+            : translated;
+        // Keep the dock offstage when closed so reduced motion (rise == 0)
+        // never leaves it painted over the server list.
+        return Offstage(offstage: hidden, child: visual);
       },
     );
   }

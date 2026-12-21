@@ -41,23 +41,22 @@ COPY packages/fl_pi_llm/fl_pi_llm/rust/ ./fl_pi_llm/
 COPY packages/cmd_rules/ ./cmd_rules/
 COPY monitor/migrations/ ./migrations/
 COPY monitor/.sqlx/ ./.sqlx/
-# Desk apps' interface (`apps::runtime`'s `bindgen!`), read at compile time.
-COPY monitor/wit/ ./wit/
 
 # Copy source code
 COPY monitor/src/ ./src/
-# `api::benchmark` embeds yabs with `include_str!("../../../assets/yabs.b64")`,
-# relative to `src/api/`: in the repository that is the root's `assets/`, and
-# with `src/` at `/app/src` here it is `/assets`.
-COPY assets/yabs.b64 /assets/yabs.b64
 # The theme store's catalog, embedded the same way (`api/desk_themes.rs`).
 COPY assets/catalog/repos.toml /assets/catalog/repos.toml
 # The built-in web apps (`stacks::builtin`), embedded the same way: from
 # `src/stacks/` that is `/store/apps`.
 COPY store/apps/ /store/apps/
-# The shipped desk app packages (`apps::catalog`, Git LFS: the checkout must
-# have them), embedded from `src/apps/`: also `/store/desk`.
+# The shipped desk app packages (`apps::catalog`; built by
+# `python3 scripts/plugin-dev.py build-desk --docker`), embedded from
+# `src/apps/`: also `/store/desk`.
 COPY store/desk/ /store/desk/
+RUN for id in agent_tools cleanup inference kernel proxy tailscale ubuntu_pro; do \
+      test -f "/store/desk/serverbox.${id}.fsba" \
+        || { echo "Missing /store/desk/serverbox.${id}.fsba; run 'python3 scripts/plugin-dev.py build-desk --docker' first" >&2; exit 1; }; \
+    done
 # Local inference's engines (`stacks::builtin::parts`): from `src/stacks/`,
 # `../../inference` is `/app/inference`.
 COPY monitor/inference/ ./inference/
@@ -107,11 +106,14 @@ WORKDIR /app
 COPY --from=backend-builder /app/target/release/server_box_monitor .
 COPY --from=frontend-builder /app/monitor/frontend/dist ./frontend/dist/
 
-# Copy configuration files
+# Copy configuration files and prebuilt bundled Wasm plugins (run
+# `python3 scripts/plugin-dev.py build-bundled --docker && python3 scripts/plugin-dev.py build-desk --docker`
+# before local `docker build`).
 COPY monitor/.env.example .env
 COPY monitor/migrations/ ./migrations/
+COPY assets/plugins/*.fsba ./plugins/
 
-RUN chown -R app:app /app
+RUN chmod 600 .env && chown -R app:app /app
 
 USER app
 

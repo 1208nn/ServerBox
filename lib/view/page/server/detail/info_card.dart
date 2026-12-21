@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/widget/built_from.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
@@ -26,12 +25,16 @@ class ServerDetailInfoCard extends StatelessWidget {
     required this.title,
     required this.rows,
     this.meta,
+    this.footer,
+    this.footerDeps = const [],
   });
 
   final IconData icon;
   final String title;
   final List<ServerInfoRow> rows;
   final String? meta;
+  final Widget? footer;
+  final List<Object?> footerDeps;
 
   /// The About card's rows: how the app reaches the machine, what the machine
   /// says of itself, and its public address.
@@ -75,12 +78,13 @@ class ServerDetailInfoCard extends StatelessWidget {
         (k: 'Swap', v: (ss.swap.total * 1024).bytes2Str, secret: false),
       if (usage != null)
         (k: libL10n.disk, v: usage.size.kb2Str, secret: false),
-      // What the machine has, not what it is doing with it: the load is the
-      // GPU row above, and which cards are in the box belongs with the CPU
-      // and the memory.
-      if (ss.gpus.isNotEmpty) (k: 'GPU', v: _modelsOf(ss.gpus), secret: false),
     ];
   }
+
+  static final _brandCoreCountPattern = RegExp(
+    r'(?:^|\s)×\d+\b|\(\s*[x×]\s*\d+\s*\)|\(\d+t\)',
+    caseSensitive: false,
+  );
 
   /// Interleaved About + Hardware rows ordered cleanly for 2-column scanning:
   /// `(OS, Kernel)`, `(Hostname, Arch)`, `(CPU, Memory)`, `(Uptime, Transport)`,
@@ -113,11 +117,7 @@ class ServerDetailInfoCard extends StatelessWidget {
     final cores = ss.cpu.coresCount;
     final brand = ss.cpu.brandLabel;
     final brandHasCores =
-        brand != null &&
-        RegExp(
-          r'(?:^|\s)×\d+\b|\(\s*[x×]\s*\d+\s*\)|\(\d+t\)',
-          caseSensitive: false,
-        ).hasMatch(brand);
+        brand != null && _brandCoreCountPattern.hasMatch(brand);
     final cpuValue = [
       ?brand,
       if (cores > 0 && !brandHasCores) '(${cores}t)',
@@ -152,9 +152,6 @@ class ServerDetailInfoCard extends StatelessWidget {
     if (ss.diskUsage case final usage?) {
       out.add((k: libL10n.disk, v: usage.size.kb2Str, secret: false));
     }
-    if (ss.gpus.isNotEmpty) {
-      out.add((k: 'GPU', v: _modelsOf(ss.gpus), secret: false));
-    }
     final publicIp = SelfAddr.pick(ss.ips);
     if (publicIp != null) {
       out.add((k: l10n.publicIp, v: publicIp.address, secret: true));
@@ -165,7 +162,10 @@ class ServerDetailInfoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: BuiltFrom([icon, title, meta, ...rows], builder: _card),
+      child: BuiltFrom(
+        [icon, title, meta, ...rows, footer != null, ...footerDeps],
+        builder: _card,
+      ),
     );
   }
 
@@ -279,38 +279,26 @@ class ServerDetailInfoCard extends StatelessWidget {
         );
       },
     );
-
     return CardX(
       radius: BorderRadius.circular(14),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: scheme.outlineVariant.withValues(alpha: 0.28),
-            width: 0.9,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              14,
+              16,
+              footer != null ? 10 : 12,
+            ),
+            child: inner,
           ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-          child: inner,
-        ),
+          ?footer,
+        ],
       ),
     );
   }
-}
-
-/// The models in a set of cards, counted rather than repeated: two of the
-/// same card is one line about a machine, and four lines of the same name is
-/// four lines of nothing.
-String _modelsOf(List<GpuItem> gpus) {
-  final counts = <String, int>{};
-  for (final gpu in gpus) {
-    counts[gpu.name] = (counts[gpu.name] ?? 0) + 1;
-  }
-  return [
-    for (final e in counts.entries) e.value > 1 ? '${e.key} ×${e.value}' : e.key,
-  ].join(', ');
 }
 
 /// A value that is on screen only once someone asks for it.

@@ -72,6 +72,7 @@ export default defineConfig({
 						'zh-CN': '进阶',
 					},
 					items: [
+						{ label: 'Plugins', translations: { 'zh-CN': '插件系统' }, slug: 'advanced/plugins' },
 						{ label: 'Monitor Agent', translations: { 'zh-CN': 'Monitor Agent' }, slug: 'advanced/monitor-agent' },
 						{ label: 'Monitor Apps', translations: { 'zh-CN': 'Monitor 应用' }, slug: 'advanced/monitor-apps' },
 						{ label: 'Monitor Agent Mode', translations: { 'zh-CN': 'Monitor Agent 模式' }, slug: 'advanced/monitor-agent-mode' },
@@ -80,6 +81,7 @@ export default defineConfig({
 						{ label: 'Workspace', translations: { 'zh-CN': '工作区' }, slug: 'advanced/workspace' },
 						{ label: 'Remote Desktop', translations: { 'zh-CN': '远程桌面' }, slug: 'advanced/remote-desktop' },
 						{ label: 'Agent', translations: { 'zh-CN': 'Agent' }, slug: 'advanced/agent' },
+						{ label: 'App MCP', translations: { 'zh-CN': 'App MCP' }, slug: 'advanced/app-mcp' },
 						{ label: 'Terminal on This Device', translations: { 'zh-CN': '本机终端' }, slug: 'advanced/local-terminal' },
 						{ label: 'Program Status', translations: { 'zh-CN': '程序状态' }, slug: 'advanced/program-status' },
 						{ label: 'BMC (Redfish)', translations: { 'zh-CN': 'BMC(Redfish)' }, slug: 'advanced/bmc' },
@@ -110,6 +112,7 @@ export default defineConfig({
 						{ label: 'Testing', translations: { 'zh-CN': '测试' }, slug: 'development/testing' },
 						{ label: 'Themes', translations: { 'zh-CN': '主题' }, slug: 'development/themes' },
 						{ label: 'Theme Authoring', translations: { 'zh-CN': '主题包制作' }, slug: 'development/theme-authoring' },
+						{ label: 'Plugins', translations: { 'zh-CN': '插件开发' }, slug: 'development/plugins' },
 						{ label: 'Monitor Apps', translations: { 'zh-CN': 'Monitor 应用' }, slug: 'development/monitor-apps' },
 						{ label: 'Desk Apps', translations: { 'zh-CN': '桌面应用' }, slug: 'development/desk-apps' },
 						{ label: 'Desk App Reference', translations: { 'zh-CN': '桌面应用参考' }, slug: 'development/desk-app-reference' },

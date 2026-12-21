@@ -130,15 +130,14 @@ final class StatusMark extends StatelessWidget {
         ? StatePalette.failed
         : isWarn
         ? StatePalette.warn
+        : isIdle
+        ? scheme.onSurfaceVariant.withValues(alpha: 0.55)
         : scheme.onSurfaceVariant;
 
-    Widget child = IconTheme(
+    final child = IconTheme(
       data: IconThemeData(size: 16, color: iconColor),
       child: icon,
     );
-    if (isIdle) {
-      child = Opacity(opacity: 0.55, child: child);
-    }
 
     return Container(
       width: 30,

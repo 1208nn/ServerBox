@@ -36,10 +36,6 @@ pub enum JobKind {
     /// A container backup (`container_backups`).
     Backup,
     Restore,
-    /// A change to the machine's disks (`api::storage`).
-    Storage,
-    /// Samba or the NFS server installed (`api::shares`).
-    Shares,
     /// A kernel installed, removed or booted (`api::kernel`).
     Kernel,
     /// Ubuntu Pro attached, detached or a service changed (`api::ubuntu_pro`).
@@ -187,7 +183,7 @@ impl Job {
         }
         self.push(format!("# {script}"));
         let (tx, mut rx) = mpsc::unbounded_channel::<(Stream, String)>();
-        let run = command::run(Spec { command: script, sudo_password: Some(password), timeout: STEP_TIMEOUT }, tx, &self.cancel);
+        let run = command::run(Spec { command: script, sudo_password: Some(password), stdin: None, timeout: STEP_TIMEOUT }, tx, &self.cancel);
         let drain = async {
             while let Some((_, line)) = rx.recv().await {
                 self.push(line);
@@ -211,7 +207,7 @@ impl Job {
             return Err("cancelled".into());
         }
         let (tx, mut rx) = mpsc::unbounded_channel::<(Stream, String)>();
-        let run = command::run(Spec { command: script, sudo_password: Some(password), timeout: STEP_TIMEOUT }, tx, &self.cancel);
+        let run = command::run(Spec { command: script, sudo_password: Some(password), stdin: None, timeout: STEP_TIMEOUT }, tx, &self.cancel);
         let mut out = String::new();
         let drain = async {
             while let Some((stream, line)) = rx.recv().await {
@@ -243,7 +239,7 @@ impl Job {
             }
             self.push(format!("$ {step}"));
             let (tx, mut rx) = mpsc::unbounded_channel::<(Stream, String)>();
-            let run = command::run(Spec { command: step, sudo_password: None, timeout: STEP_TIMEOUT }, tx, &self.cancel);
+            let run = command::run(Spec { command: step, sudo_password: None, stdin: None, timeout: STEP_TIMEOUT }, tx, &self.cancel);
             let drain = async {
                 while let Some((_, line)) = rx.recv().await {
                     self.push(line);

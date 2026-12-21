@@ -7,9 +7,6 @@ import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
-import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/provider/server/metric.dart';
@@ -17,12 +14,12 @@ import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/src/rust/api/parser.dart' show gpuPowerDrawWatts;
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/page/server/detail/metric_model.dart';
 import 'package:server_box/view/widget/built_from.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
+import 'package:server_box/view/widget/surface_widgets.dart';
 
 /// Whether the detail telemetry area draws one large focused chart or a 2×2
 /// multi-chart comparison matrix.
@@ -240,9 +237,7 @@ class DetailKpiStrip extends StatelessWidget {
     final order = <ServerMetricKind>[
       ServerMetricKind.cpu,
       ServerMetricKind.mem,
-      if (byKind.containsKey(ServerMetricKind.gpu))
-        ServerMetricKind.gpu
-      else if (byKind.containsKey(ServerMetricKind.diskIo))
+      if (byKind.containsKey(ServerMetricKind.diskIo))
         ServerMetricKind.diskIo
       else
         ServerMetricKind.disk,
@@ -256,14 +251,6 @@ class DetailKpiStrip extends StatelessWidget {
       if (!out.any((e) => e.kind == m.kind)) out.add(m);
     }
     return out.take(4).toList();
-  }
-
-  String _kpiLabel(DetailMetric m) {
-    final ss = status;
-    if (m.kind == ServerMetricKind.gpu && ss != null && ss.gpus.length > 1) {
-      return 'GPU ×${ss.gpus.length}';
-    }
-    return m.label.toUpperCase();
   }
 
   String _kpiSubtitle(DetailMetric m, String? staleClock) {
@@ -300,42 +287,6 @@ class DetailKpiStrip extends StatelessWidget {
               '$usedStr/$totalStr',
               if (cache > 0) 'Cache ${(cache * 1024).bytes2Str}',
             ].join(' · ');
-          }
-          break;
-        case ServerMetricKind.gpu:
-          if (ss.gpus.isNotEmpty) {
-            var vramUsed = 0;
-            var vramTotal = 0;
-            String? unit;
-            var unitConsistent = true;
-            var wattsSum = 0.0;
-            var hasWatts = false;
-            for (final g in ss.gpus) {
-              if (g.memory case final gm?
-                  when gm.used >= 0 && gm.total > 0) {
-                if (unit == null) {
-                  unit = gm.unit;
-                } else if (unit != gm.unit) {
-                  unitConsistent = false;
-                }
-                if (unitConsistent) {
-                  vramUsed += gm.used;
-                  vramTotal += gm.total;
-                }
-              }
-              if (g.power case final p?) {
-                if (gpuPowerDrawWatts(power: p) case final w?) {
-                  wattsSum += w;
-                  hasWatts = true;
-                }
-              }
-            }
-            final parts = <String>[
-              if (unitConsistent && vramTotal > 0)
-                'VRAM $vramUsed/$vramTotal${unit == null || unit.isEmpty ? '' : ' $unit'}',
-              if (hasWatts) '${wattsSum.round()}W',
-            ];
-            if (parts.isNotEmpty) return parts.join(' · ');
           }
           break;
         case ServerMetricKind.diskIo:
@@ -377,10 +328,6 @@ class DetailKpiStrip extends StatelessWidget {
     return switch (m.kind) {
       ServerMetricKind.cpu => const Color(0xFF4F46E5),
       ServerMetricKind.mem => const Color(0xFF22C55E),
-      ServerMetricKind.gpu =>
-        (m.percent != null && m.percent! * 100 >= kServerAlertPercent)
-            ? const Color(0xFFF59E0B)
-            : const Color(0xFF22C55E),
       ServerMetricKind.netSpeed ||
       ServerMetricKind.netTraffic => const Color(0xFF9333EA),
       _ => fallback ?? ChartPalette.accent,
@@ -405,105 +352,50 @@ class DetailKpiStrip extends StatelessWidget {
       final lineColor = _sparkColor(m, scheme, staleAt, primarySeries?.color);
       final sub = _kpiSubtitle(m, staleClock);
 
-      return Semantics(
-        button: true,
-        selected: active,
-        label: '${m.label} ${m.value}',
-        child: CardX(
-          radius: BorderRadius.circular(14),
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: active
-                    ? scheme.primary
-                    : scheme.outlineVariant.withValues(alpha: 0.28),
-                width: active ? 1.4 : 0.9,
-              ),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => onSelect(m.kind),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _kpiLabel(m),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        height: 1.25,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.5,
-                        color: scheme.outline,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      m.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 24,
-                        height: 1.08,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                        color: m.error != null
-                            ? scheme.error
-                            : staleAt != null
-                            ? UIs.textGrey.color
-                            : scheme.onSurface,
-                        fontFeatures: kTabularFigures,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      sub.isEmpty ? ' ' : sub,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: m.error != null
-                          ? UIs.text11Grey.copyWith(color: scheme.error)
-                          : UIs.text11Grey.copyWith(
-                              fontFeatures: kTabularFigures,
-                            ),
-                    ),
-                    const SizedBox(height: 7),
-                    if (hasSpark)
-                      SizedBox(
-                        height: 28,
-                        child: MiniSparkline(
-                          samples: samples,
-                          color: lineColor,
-                          strokeWidth: 1.75,
-                          fill: true,
-                          maxSamples: 24,
-                          ceiling: m.format == ReadingFmt.pct ? 100.0 : null,
-                        ),
-                      )
-                    else if (m.percent case final p?)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: MiniProgressBar(
-                          value: p,
-                          height: 4,
-                          over: p * 100 >= kServerAlertPercent,
-                          stale: staleAt != null,
-                          color: lineColor,
-                        ),
-                      )
-                    else
-                      const SizedBox(height: 28),
-                  ],
-                ),
-              ),
-            ),
+      final Widget footer;
+      if (hasSpark) {
+        footer = SizedBox(
+          height: 28,
+          child: MiniSparkline(
+            samples: samples,
+            color: lineColor,
+            strokeWidth: 1.75,
+            fill: true,
+            maxSamples: 24,
+            ceiling: m.format == ReadingFmt.pct ? 100.0 : null,
           ),
-        ),
+        );
+      } else if (m.percent case final p?) {
+        footer = Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: MiniProgressBar(
+            value: p,
+            height: 4,
+            over: p * 100 >= kServerAlertPercent,
+            stale: staleAt != null,
+            color: lineColor,
+          ),
+        );
+      } else {
+        footer = const SizedBox(height: 28);
+      }
+
+      return StatTile(
+        label: m.label,
+        value: m.value,
+        subtitle: sub.isEmpty ? ' ' : sub,
+        valueColor: m.error != null
+            ? scheme.error
+            : staleAt != null
+            ? UIs.textGrey.color
+            : null,
+        subtitleColor: m.error != null ? scheme.error : null,
+        footer: footer,
+        onTap: () => onSelect(m.kind),
+        selected: active,
+        labelFontSize: 10.5,
+        valueFontSize: 24,
+        padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
       );
     }
 
@@ -514,10 +406,7 @@ class DetailKpiStrip extends StatelessWidget {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final (i, m) in items.indexed) ...[
-                if (i > 0) const SizedBox(width: 9),
-                Expanded(child: tile(m)),
-              ],
+              for (final m in items) Expanded(child: tile(m)),
             ],
           );
         }
@@ -529,7 +418,6 @@ class DetailKpiStrip extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: tile(items[i])),
-                const SizedBox(width: 8),
                 if (second != null)
                   Expanded(child: tile(second))
                 else
@@ -537,7 +425,6 @@ class DetailKpiStrip extends StatelessWidget {
               ],
             ),
           );
-          if (i + 2 < items.length) rows.add(const SizedBox(height: 8));
         }
         return Column(children: rows);
       },
@@ -570,16 +457,16 @@ class DetailMetricPills extends StatelessWidget {
     ServerMetricKind.diskIo => 'I/O',
     ServerMetricKind.netSpeed => 'NET',
     ServerMetricKind.netTraffic => 'TRAF',
-    ServerMetricKind.gpu => 'GPU',
     ServerMetricKind.temp => 'TEMP',
-    ServerMetricKind.battery => 'BAT',
   };
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final fadeColor = CardTheme.of(context).color ?? scheme.surfaceContainerLow;
 
     return EdgeFadeScroll(
+      fadeColor: fadeColor,
       builder: (_, controller) => SingleChildScrollView(
         controller: controller,
         scrollDirection: Axis.horizontal,
@@ -762,7 +649,6 @@ class DetailMatrixCharts extends StatelessWidget {
       ServerMetricKind.cpu,
       ServerMetricKind.mem,
       ServerMetricKind.netSpeed,
-      ServerMetricKind.gpu,
       ServerMetricKind.diskIo,
       ServerMetricKind.disk,
       ServerMetricKind.temp,
@@ -834,6 +720,7 @@ class DetailMatrixCharts extends StatelessWidget {
               binaryScale: m.binary,
               height: 120,
               fill: false,
+              animate: false,
             ),
           ),
         );
@@ -915,19 +802,9 @@ class DetailMatrixCharts extends StatelessWidget {
 
       return CardX(
         radius: BorderRadius.circular(14),
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: scheme.outlineVariant.withValues(alpha: 0.28),
-              width: 0.9,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 10, 13, 8),
-            child: inner,
-          ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(13, 10, 13, 8),
+          child: inner,
         ),
       );
     }
@@ -1270,71 +1147,37 @@ class DetailBreakdownSection extends StatelessWidget {
 }
 
 /// Compact multi-column sensor grid (3 columns on desktop, 2 on narrow phones)
-/// showcasing thermal probes and hwmon sensors.
+/// showcasing thermal probes.
 class DetailSensorsGrid extends StatelessWidget {
   const DetailSensorsGrid({
     super.key,
     required this.temps,
-    required this.sensors,
-    required this.onTapSensor,
   });
 
   final Map<String, double> temps;
-  final List<SensorItem> sensors;
-  final ValueChanged<SensorItem> onTapSensor;
-
-  /// Thermal zone types whose `sensors` chip goes by another name.
-  static const _zoneChips = {'x86_pkg_temp': 'coretemp'};
-
-  /// The thermal zones [sensors] does not already report: a zone is the same
-  /// probe as the `sensors` chip named after it (`acpitz` / `acpitz-acpi-0`,
-  /// `cpu_thermal` / `cpu_thermal-virtual-0`) or listed in [_zoneChips].
-  static Map<String, double> unmatchedTemps(
-    Map<String, double> temps,
-    List<SensorItem> sensors,
-  ) => {
-    for (final e in temps.entries)
-      if (!sensors.any((s) {
-        final chip = _zoneChips[e.key] ?? e.key;
-        return s.device == chip || s.device.startsWith('$chip-');
-      }))
-        e.key: e.value,
-  };
 
   @override
   Widget build(BuildContext context) {
-    final items = <({String name, String value, double? temp, SensorItem? raw})>[
-      for (final s in sensors)
-        (
-          name: s.device,
-          value: s.summary ?? s.adapter.raw,
-          temp: _firstTemp(s.summary),
-          raw: s,
-        ),
-      for (final e in unmatchedTemps(temps, sensors).entries)
+    final items = <({String name, String value, double temp})>[
+      for (final e in temps.entries)
         (
           name: e.key,
           value: ReadingFmt.temp(e.value),
           temp: e.value,
-          raw: null,
         ),
     ];
     if (items.isEmpty) return UIs.placeholder;
 
     final scheme = Theme.of(context).colorScheme;
 
-    Color valueColor(double? t) {
-      if (t == null) return scheme.onSurface;
+    Color valueColor(double t) {
       if (t >= 82) return const Color(0xFFF87171);
       if (t >= 68) return const Color(0xFFFBBF24);
       if (t <= 38) return StatePalette.running;
       return scheme.onSurface;
     }
 
-    Widget cell(
-      ({String name, String value, double? temp, SensorItem? raw}) item,
-    ) {
-      final tappable = item.raw?.summary != null;
+    Widget cell(({String name, String value, double temp}) item) {
       final body = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Column(
@@ -1345,7 +1188,12 @@ class DetailSensorsGrid extends StatelessWidget {
               item.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: UIs.text11Grey,
+              style: UIs.text11Grey.copyWith(height: 1.25),
+              strutStyle: const StrutStyle(
+                fontSize: 11,
+                height: 1.25,
+                forceStrutHeight: true,
+              ),
             ),
             const SizedBox(height: 4),
             Text(
@@ -1354,9 +1202,15 @@ class DetailSensorsGrid extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 16,
+                height: 1.2,
                 fontWeight: FontWeight.w700,
                 color: valueColor(item.temp),
                 fontFeatures: kTabularFigures,
+              ),
+              strutStyle: const StrutStyle(
+                fontSize: 16,
+                height: 1.2,
+                forceStrutHeight: true,
               ),
             ),
           ],
@@ -1373,9 +1227,7 @@ class DetailSensorsGrid extends StatelessWidget {
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: tappable
-            ? InkWell(onTap: () => onTapSensor(item.raw!), child: body)
-            : body,
+        child: body,
       );
     }
 
@@ -1387,20 +1239,18 @@ class DetailSensorsGrid extends StatelessWidget {
         for (var start = 0; start < items.length; start += cols) {
           if (start > 0) rows.add(const SizedBox(height: gap));
           rows.add(
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = start; i < start + cols; i++) ...[
-                    if (i > start) const SizedBox(width: gap),
-                    Expanded(
-                      child: i < items.length
-                          ? cell(items[i])
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = start; i < start + cols; i++) ...[
+                  if (i > start) const SizedBox(width: gap),
+                  Expanded(
+                    child: i < items.length
+                        ? cell(items[i])
+                        : const SizedBox.shrink(),
+                  ),
                 ],
-              ),
+              ],
             ),
           );
         }
@@ -1411,14 +1261,6 @@ class DetailSensorsGrid extends StatelessWidget {
         );
       },
     );
-  }
-
-  static final _tempRe = RegExp(r'([+-]?\d+(?:\.\d+)?)\s*°C');
-
-  static double? _firstTemp(String? summary) {
-    if (summary == null) return null;
-    final m = _tempRe.firstMatch(summary);
-    return m == null ? null : double.tryParse(m.group(1)!);
   }
 }
 
@@ -1989,203 +1831,6 @@ class DetailTcpPillBar extends StatelessWidget {
   }
 }
 
-/// Enriched GPU card/row displaying utilization, temperature, 4-up hardware
-/// stats (VRAM / Power / Clock / Fan), VRAM progress bar, and up to two active
-/// GPU processes inline while preserving tap-to-inspect full sheet behavior.
-class DetailGpuRichRow extends StatelessWidget {
-  const DetailGpuRichRow({
-    super.key,
-    required this.item,
-    required this.onTap,
-  });
-
-  final GpuItem item;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final mem = item.memory;
-    final vramRatio = mem != null && mem.total > 0
-        ? (mem.used / mem.total).clamp(0.0, 1.0)
-        : null;
-    final rightSummary = [
-      if (item.utilization case final util?) ReadingFmt.pct(util),
-      if (item.temperature case final t?) ReadingFmt.temp(t.toDouble()),
-    ].join(' · ');
-    final statBoxes = <(String, String)>[
-      if (mem != null) ('VRAM', '${mem.used}/${mem.total} ${mem.unit}'),
-      if (item.power case final p?) (l10n.power, p),
-      if (item.clockSpeed case final c?) (l10n.clockSpeed, '$c MHz'),
-      if (item.fanSpeed case final f?)
-        (l10n.fan, '$f${item.vendor == 'nvidia' ? '%' : ' RPM'}'),
-    ];
-    final procs = mem?.processes ?? const <GpuSmiMemProcess>[];
-
-    final inner = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '${item.name} · ${item.id}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (rightSummary.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  rightSummary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: ChartPalette.accent,
-                    fontFeatures: kTabularFigures,
-                  ),
-                ),
-              ),
-            const SizedBox(width: 2),
-            Icon(Icons.chevron_right, size: 16, color: UIs.textGrey.color),
-          ],
-        ),
-        if (statBoxes.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final (i, stat) in statBoxes.indexed) ...[
-                if (i > 0) const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        stat.$1,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: UIs.text11Grey.copyWith(fontSize: 10),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        stat.$2,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: kTabularFigures,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-        if (vramRatio != null) ...[
-          const SizedBox(height: 8),
-          MiniProgressBar(
-            value: vramRatio,
-            height: 3.5,
-            over: vramRatio * 100 >= kServerAlertPercent,
-            color: vramRatio * 100 >= kServerAlertPercent
-                ? const Color(0xFFFBBF24)
-                : StatePalette.running,
-          ),
-        ],
-        if (procs.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Divider(
-            height: 1,
-            thickness: 0.6,
-            color: scheme.outlineVariant.withValues(alpha: 0.22),
-          ),
-          const SizedBox(height: 4),
-          for (final p in procs.take(3))
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: '#${p.pid} ',
-                            style: UIs.text11Grey.copyWith(
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                          TextSpan(
-                            text: p.name.isEmpty ? 'PID ${p.pid}' : p.name,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: scheme.onSurface.withValues(alpha: 0.88),
-                            ),
-                          ),
-                        ],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    p.memory > 0 ? '${p.memory} MiB' : '--',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
-                      fontFeatures: kTabularFigures,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ],
-    );
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Material(
-        color: scheme.onSurface.withValues(alpha: 0.04),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.2),
-            width: 0.8,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: inner,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Inline multi-segment proportional bar + single-row legend rendered directly
 /// under the Focus chart.
 class DetailFocusBreakdownBar extends StatelessWidget {
@@ -2390,6 +2035,7 @@ class DetailTopProcsTable extends StatelessWidget {
     required this.procs,
     this.onOpen,
     this.standalone = false,
+    this.meta,
   });
 
   final List<TopProcessEntry> procs;
@@ -2397,6 +2043,9 @@ class DetailTopProcsTable extends StatelessWidget {
 
   /// When true, renders a card-level title row even if [onOpen] is null.
   final bool standalone;
+
+  /// Optional right-aligned summary metadata (e.g. task count and load).
+  final String? meta;
 
   @override
   Widget build(BuildContext context) {
@@ -2437,8 +2086,24 @@ class DetailTopProcsTable extends StatelessWidget {
                 style: titleStyle,
               ),
             ),
-            if (onOpen != null)
+            if (meta case final metaText? when metaText.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  metaText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: UIs.text11Grey.copyWith(
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+              ),
+            ],
+            if (onOpen != null) ...[
+              const SizedBox(width: 4),
               Icon(Icons.chevron_right, size: 16, color: scheme.outline),
+            ],
           ],
         ),
       );
@@ -2728,237 +2393,8 @@ class DetailHeroResourceTable extends StatelessWidget {
   }
 }
 
-/// Compact 5-column S.M.A.R.T. table rendered inside the Storage & S.M.A.R.T.
-/// card with colored health verdict pills and tap-to-inspect attribute sheets.
-class DetailSmartTable extends StatelessWidget {
-  const DetailSmartTable({
-    super.key,
-    required this.smarts,
-    required this.onTapSmart,
-  });
-
-  final List<DiskSmart> smarts;
-  final ValueChanged<DiskSmart> onTapSmart;
-
-  @override
-  Widget build(BuildContext context) {
-    if (smarts.isEmpty) return UIs.placeholder;
-    final scheme = Theme.of(context).colorScheme;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.22);
-    final headStyle = TextStyle(
-      fontSize: 10,
-      fontWeight: FontWeight.w600,
-      letterSpacing: 0.5,
-      color: scheme.outline,
-    );
-
-    ({String label, Color color}) badgeOf(DiskSmart s) {
-      if (s.notApplicable) return (label: 'N/A', color: scheme.outline);
-      if (s.healthy == false) return (label: 'FAIL', color: scheme.error);
-      if (s.healthy == null || s.faults.isNotEmpty) {
-        return (label: 'WARN', color: const Color(0xFFFBBF24));
-      }
-      return (label: 'PASSED', color: StatePalette.running);
-    }
-
-    String wearOf(DiskSmart s) {
-      if (s.ssdLifeLeft case final left?) {
-        return '${(100 - left).clamp(0, 100)}%';
-      }
-      if (s.powerOnHours case final h?) return '${h}h';
-      return '--';
-    }
-
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-      child: LayoutBuilder(
-        builder: (_, cons) {
-          final showModel = cons.maxWidth >= 340.0 * scale.clamp(1.0, 1.5);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.only(bottom: 6),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: hairline, width: 0.7)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        'DRIVE',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: headStyle,
-                      ),
-                    ),
-                    if (showModel) ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        flex: 5,
-                        child: Text(
-                          'MODEL',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: headStyle,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(width: 6),
-                    Expanded(
-                      flex: 2,
-                      child: Text(
-                        'TEMP',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: headStyle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      flex: 2,
-                      child: Text(
-                        'WEAR',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: headStyle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        'HEALTH',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: headStyle,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              for (final (i, s) in smarts.indexed) ...[
-                if (i > 0) Divider(height: 1, thickness: 0.5, color: hairline),
-                () {
-                  final badge = badgeOf(s);
-                  final temp = s.temperature;
-                  final validTemp = temp != null && temp.isFinite;
-                  final hot = validTemp && temp >= 60;
-                  final row = Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: Text(
-                            s.device,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                        ),
-                        if (showModel) ...[
-                          const SizedBox(width: 6),
-                          Expanded(
-                            flex: 5,
-                            child: Text(
-                              s.model ?? '--',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: UIs.text11Grey.copyWith(
-                                color: scheme.onSurface.withValues(alpha: 0.8),
-                              ),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(width: 6),
-                        Expanded(
-                          flex: 2,
-                          child: Text(
-                            validTemp ? '${temp.round()}°C' : '--',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: hot
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: hot
-                                  ? const Color(0xFFFBBF24)
-                                  : scheme.onSurface.withValues(alpha: 0.85),
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          flex: 2,
-                          child: Text(
-                            wearOf(s),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
-                            style: UIs.text11Grey.copyWith(
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          flex: 3,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: badge.color.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                              child: Text(
-                                badge.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: badge.color,
-                                  fontFeatures: kTabularFigures,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                  return s.notApplicable
-                      ? row
-                      : InkWell(onTap: () => onTapSmart(s), child: row);
-                }(),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
 /// Compact 4-column block devices table (`DRIVE | MODEL | SIZE | TYPE`)
-/// rendered inside the Storage card when SMART telemetry is unavailable.
+/// rendered inside the Storage card.
 class DetailBlockDevicesTable extends StatelessWidget {
   const DetailBlockDevicesTable({
     super.key,

@@ -107,6 +107,14 @@ extension on _ServerDetailPageState {
               child: ServerFuncBar(
                 spi: srv.spi,
                 btns: serverDetailFuncBtns(srv).entries,
+                targetOs: knownServerOs(
+                  srv.status,
+                  isLocal: SpiRouteQuery.isLocalServer(srv.spi),
+                ),
+                hasShellAccess: ServerCapabilities.ofSpi(
+                  srv.spi,
+                  granted: srv.agentAccess,
+                ).shell,
               ),
             ),
         ],

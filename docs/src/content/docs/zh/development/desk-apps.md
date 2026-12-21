@@ -5,6 +5,7 @@ description: 使用 serverbox-desk 为 Monitor 面板的桌面开发第三方应
 
 桌面应用是一个静态网页包，由 Monitor 面板在窗口中的沙箱 frame 里运行。它打包为
 `.fsba` 文件，在面板中安装并批准（见 [桌面应用](/docs/zh/advanced/monitor-desk-apps/)）。
+如需编写在 Flutter App 与 Monitor 中均采用声明式原生 UI 运行的跨端 WebAssembly 插件，请参阅[插件开发指南](/docs/zh/development/plugins/)。
 完整约定（包括消息协议）见
 [桌面应用参考](/docs/zh/development/desk-app-reference/)。
 
@@ -93,7 +94,7 @@ await desk.storage.set('count', count + 1)
   "publisher": "acme",
   "name": "notes",
   "version": "1.0.0",
-  "api": 1,
+  "api": 2,
   "kind": "web",
   "title": { "en": "Notes", "zh-CN": "笔记" },
   "glyph": "sticky_note_2",
@@ -112,7 +113,7 @@ await desk.storage.set('count', count + 1)
 | `title` | 字符串，或按语言给出的翻译（必须有 `en`）；最多 64 个字符 |
 | `glyph` | Material Symbols Rounded 名称，例如 `sticky_note_2` |
 | `tone` | `berry`、`soft`、`ink`、`sky`、`teal`、`violet`、`amber`、`leaf`、`pale`、`bright` 或 `mist` |
-| `permissions` | 见[权限](/docs/zh/advanced/monitor-desk-apps/#权限)。`web` 应用可申请 `notifications` 和 `background`；`wasm` 应用还可申请 `status`、`process` 和 `root` |
+| `permissions` | 见[权限](/docs/zh/advanced/monitor-desk-apps/#权限)。`web` 应用可申请 `notifications` 和 `background`；`wasm` 应用还可申请 `status`、`metrics`、`process`、`root`、`providers` 和 `network` |
 | `instances` | 最多可打开的窗口数，1 到 8（默认 1） |
 | `size`、`min_size` | `{ "width", "height" }`：首个窗口的大小和允许的最小尺寸 |
 | `opens` | `{ "ext": ["md", "txt"], "dirs": false }`：在 Files 的“打开方式”中可打开的文件（`"*"` 表示任意）及是否可打开目录 |
@@ -132,7 +133,7 @@ await desk.storage.set('count', count + 1)
 ## 后端（`wasm`）
 
 `backend.wasm` 是一个 WebAssembly component（`wasm32-wasip2`）。它的 world 包含
-`sbm:app/imports`（[`monitor/wit/app.wit`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/wit/app.wit)），
+`sbm:app/imports`（规范源文件为 [`crates/sbm_app_runtime/wit/app.wit`](https://github.com/lollipopkit/ServerBox/blob/main/crates/sbm_app_runtime/wit/app.wit)，镜像至 [`monitor/wit/app.wit`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/wit/app.wit)），
 并导出应用自己的服务。服务用 WIT 描述，类似 gRPC 用 protobuf 描述服务：`api` 是 frame 调用并等待结果的函数，
 `jobs` 是较长的任务，由 Monitor 作为该应用的 job 运行（同一时间只有一个），日志逐行推送给 frame。
 每个函数都返回 `result<T, error>`；`error` 是 gRPC 的标准状态码，frame 收到的是 `DeskError`，
@@ -161,17 +162,20 @@ const notes = await desk.call<Note[]>('list', { folder: 'work' })
 `option` 为 `null` 或其值，`result` 为 `{ ok }` 或 `{ err }`。Monitor 在安装时检查 component，
 函数的参数或返回值含有 resource 或 stream 时拒绝安装。
 
-Monitor 使用 wasmtime 运行它，每次调用或 job 使用新的实例；应用需要保留的数据通过 `kv` 保存。
-它没有自己的文件、网络和环境变量。宿主函数：
+Monitor 使用 wasmtime 运行它：在传输校验通过的情况下，非 job、非 sudo 调用会按应用和用户（及匹配的权限集合）复用驻留池（`ResidentPool`）中的实例，`probes.parse` 会复用 `probe:local` 实例；job、sudo 调用、后台任务、不安全传输调用以及发生 trap、错误、超时或取消（会驱逐驻留实例）后的调用则使用新实例。应用需要保留的数据仍通过 `sbm:app/store` 保存。它没有自己的文件、网络和环境变量。宿主函数：
 
 | 函数 | 需要 |
 |---|---|
-| `log` | — |
-| `kv-get`、`kv-set`、`kv-remove` | —（调用账户在该应用下的存储，JSON 文本） |
-| `status` | `status` |
-| `exec` | `process`：以 Monitor 的系统账户运行脚本 |
-| `exec-root` | `root`，以及桌面为这次调用或 job 询问的 sudo 密码 |
-| `job.line`、`job.run-root` | 仅 job：写一行日志；以 root 身份运行脚本，输出逐行写入日志 |
+| `host.log` | — |
+| `store.*`（`get`、`set`、`delete`、`clear-bucket`、`list-entries`、`usage`） | —（插件独立存储；常规 KV 可用 `sbm_plugin_sdk::define_store!`） |
+| `metrics.publish` | `metrics`：向宿主 `MetricStore` 发布自定义服务器指标 |
+| `metrics.query-latest` / `metrics.query-series` | 读取 `core.*`（含 `core.host.*`）需要 `status` |
+| `http.fetch` | `network`：发起出站 HTTP 请求 |
+| `sbm:monitor/http`（`fetch-lines`、`download`） | `network`：仅 Monitor；逐行读取响应，或下载文件并按 SHA-256 校验后存入应用目录 |
+| `shell.exec` | `process`：以 Monitor 的系统账户运行脚本 |
+| `root.exec` | `root`，以及桌面为这次调用或 job 询问的 sudo 密码 |
+| `job.line`、`job.run`、`job.run-root` | 仅 job：写一行日志；以账户（`process`）或 root（`root`）运行脚本并流式写入日志 |
+| `sbm:monitor/*`（`agent`、`http`、`series`、`notify`、`schedule`） | Monitor 专属宿主接口（安装期按导入检查权限，运行时再次校验） |
 
 需要 root 时，frame 在请求中带上 `sudo: { title, body, confirmWord? }`；桌面在应用名称下方显示这些文字，
 弹出自己的对话框，并把 sudo 密码随请求发给 Monitor。每次调用最多使用 64 MiB 内存、10 秒自身 CPU 时间，

@@ -106,6 +106,22 @@ class MetricChartSpec {
   /// different readings of the same numbers.
   final double axis;
 
+  /// Whether a single-series chart draws a vertical gradient wash under its
+  /// line.
+  final bool areaFill;
+
+  /// Whether the newest sample point draws a terminal dot.
+  final bool showEndDot;
+
+  /// Optional explicit upper bound for the Y axis; falls back to `100` for
+  /// percentage charts and auto-scales otherwise.
+  final double? yMax;
+
+  /// Whether live data updates interpolate over 150ms in `fl_chart`.
+  /// Disabled for multi-chart matrix grids and polling plugin charts so
+  /// updates do not spin concurrent 120fps lerp tickers during scroll.
+  final bool animate;
+
   const MetricChartSpec({
     required this.series,
     required this.format,
@@ -116,19 +132,15 @@ class MetricChartSpec {
     this.height = 110,
     this.fill = false,
     this.axis = 1,
+    this.areaFill = true,
+    this.showEndDot = false,
+    this.yMax,
+    this.animate = true,
   });
 
   bool get hasData => series.any((s) => s.hasSpots);
 
-  /// The most a value can be, which the axis does not go past: 100 for a
-  /// share, which is what every reading written by [ReadingFmt.pct] is (CPU,
-  /// memory, swap, disk, GPU, battery, a guest's CPU and memory). A GPU held
-  /// at 100% drew an axis to 105%, a value no reading can have.
-  ///
-  /// Null for a rate or a temperature, which have no top. A reading that can
-  /// pass 100% — a container's CPU across cores — needs a formatter of its
-  /// own rather than this one.
-  double? get ceiling => format == ReadingFmt.pct ? 100 : null;
+  double? get ceiling => yMax ?? (format == ReadingFmt.pct ? 100 : null);
 }
 
 /// One chart plus the legend line carrying each series' latest value —
@@ -173,16 +185,19 @@ class MetricChart extends StatelessWidget {
           // arrive. From two on it is the line, and a dot per sample on it
           // would be what is read instead.
           dotData: FlDotData(
-            show: activeSpots[i].length == 1,
+            show: activeSpots[i].length == 1 || spec.showEndDot,
+            checkToShowDot: (spot, barData) =>
+                barData.spots.length == 1 ||
+                identical(spot, barData.spots.last),
             getDotPainter: (_, _, _, _) => FlDotCirclePainter(
-              radius: 2,
+              radius: spec.showEndDot ? 2.6 : 2,
               color: activeSeries[i].color,
               strokeWidth: 0,
             ),
           ),
           belowBarData: BarAreaData(
-            show: singleSeries,
-            gradient: singleSeries
+            show: singleSeries && spec.areaFill,
+            gradient: singleSeries && spec.areaFill
                 ? LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
@@ -219,6 +234,10 @@ class MetricChart extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           () {
+            final deferAnim =
+                spec.animate &&
+                spec.axis >= 1 &&
+                Scrollable.recommendDeferredLoadingForContext(context);
             final plot = RepaintBoundary(
               child: buildHistoryLineChart(
                 bars,
@@ -230,6 +249,7 @@ class MetricChart extends StatelessWidget {
                 window: spec.window,
                 bands: spec.bands,
                 axis: spec.axis.clamp(0.0, 1.0),
+                animate: spec.animate && !deferAnim,
               ),
             );
             return spec.fill
@@ -417,35 +437,49 @@ class HistorySeries {
   }
 
   final raw = (hi - lo) / targetTicks;
+  final fallbackTop = ceiling ?? 100.0;
+  if (!lo.isFinite || !hi.isFinite || !raw.isFinite || raw <= 0) {
+    return (bottom: 0, top: fallbackTop, interval: fallbackTop / 4);
+  }
 
   double interval;
   if (binary) {
     var unit = 1.0;
-    while (unit * 1024 <= raw) {
+    while ((unit * 1024).isFinite && unit * 1024 <= raw) {
       unit *= 1024;
     }
     const steps = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
     final norm = raw / unit;
     interval = steps.firstWhere((s) => s >= norm, orElse: () => 1024) * unit;
   } else {
-    final mag = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
+    final exp = (math.log(raw) / math.ln10).floorToDouble();
+    final mag = math.pow(10, exp).toDouble();
+    if (!mag.isFinite || mag <= 0) {
+      return (bottom: 0, top: fallbackTop, interval: fallbackTop / 4);
+    }
     const steps = [1.0, 2.0, 2.5, 5.0, 10.0];
     final norm = raw / mag;
     interval = steps.firstWhere((s) => s >= norm, orElse: () => 10.0) * mag;
   }
   if (interval < minInterval) interval = minInterval;
+  if (!interval.isFinite || interval <= 0) {
+    return (bottom: 0, top: fallbackTop, interval: fallbackTop / 4);
+  }
 
   // Snap outwards to whole intervals, which is also where the margin around
   // the data comes from. Data that never went negative doesn't get a negative
   // axis: an idle interface reading "-2 B/s" is not a smaller number, it's an
   // impossible one.
-  var bottom = (lo / interval).floor() * interval;
+  var bottom = (lo / interval).floorToDouble() * interval;
   if (minData >= 0 && bottom < 0) bottom = 0;
-  var top = (hi / interval).ceil() * interval;
+  var top = (hi / interval).ceilToDouble() * interval;
   // The same for the top, when the readings have one: a share held at 100%
   // is drawn against an axis ending there, not at 105%.
   if (ceiling != null && maxData <= ceiling && top > ceiling) top = ceiling;
   if (top <= bottom) top = bottom + interval;
+  if (!bottom.isFinite || !top.isFinite || !interval.isFinite || interval <= 0) {
+    return (bottom: 0, top: fallbackTop, interval: fallbackTop / 4);
+  }
   return (bottom: bottom, top: top, interval: interval);
 }
 
@@ -456,8 +490,17 @@ double axisWidth(
   double interval,
   String Function(double) format,
 ) {
+  if (!bottom.isFinite || !top.isFinite || !interval.isFinite || interval <= 0) {
+    return 44.0;
+  }
   var longest = 0;
-  for (var v = bottom; v <= top + interval / 2; v += interval) {
+  var ticks = 0;
+  for (
+    var v = bottom;
+    v <= top + interval / 2 && ticks < 32;
+    v += interval, ticks++
+  ) {
+    if (!v.isFinite) break;
     final len = format(v).length;
     if (len > longest) longest = len;
   }
@@ -484,6 +527,7 @@ Widget buildHistoryLineChart(
   ({int from, int to})? window,
   List<ChartBand> bands = const [],
   double axis = 1,
+  bool animate = true,
 }) {
   // fl_chart throws a LateInitializationError on `mostLeftSpot` when handed a
   // bar with no spots at all
@@ -491,14 +535,21 @@ Widget buildHistoryLineChart(
     return UIs.placeholder;
   }
 
-  final peak = bars
-      .expand((b) => b.spots)
-      .map((e) => e.y)
-      .fold<double>(double.negativeInfinity, (a, b) => a > b ? a : b);
-  final trough = bars
-      .expand((b) => b.spots)
-      .map((e) => e.y)
-      .fold<double>(double.infinity, (a, b) => a < b ? a : b);
+  var peak = double.negativeInfinity;
+  var trough = double.infinity;
+  double? firstX;
+  var allSameX = true;
+  for (final bar in bars) {
+    for (final spot in bar.spots) {
+      if (spot.y > peak) peak = spot.y;
+      if (spot.y < trough) trough = spot.y;
+      if (firstX == null) {
+        firstX = spot.x;
+      } else if (spot.x != firstX) {
+        allSameX = false;
+      }
+    }
+  }
   final scale = niceAxis(
     trough: trough,
     peak: peak,
@@ -525,13 +576,9 @@ Widget buildHistoryLineChart(
   // which is drawn as a point. fl_chart puts everything on a zero-width axis
   // at its left edge, half outside the plot; the middle is where one point
   // with nothing on either side of it belongs.
-  if (minX == null || maxX == null) {
-    final xs = bars.expand((b) => b.spots).map((e) => e.x);
-    final at = xs.first;
-    if (xs.every((x) => x == at)) {
-      minX = at - 1;
-      maxX = at + 1;
-    }
+  if ((minX == null || maxX == null) && allSameX && firstX != null) {
+    minX = firstX - 1;
+    maxX = firstX + 1;
   }
 
   final chart = LineChart(
@@ -542,7 +589,7 @@ Widget buildHistoryLineChart(
       // list card on every poll tick spins dozens of concurrent 120fps tickers
       // and saturates the raster thread. Keep smooth interpolation only for the
       // open detail chart (`axis >= 1`).
-      duration: axis < 1
+      duration: (!animate || axis < 1)
           ? Duration.zero
           : const Duration(milliseconds: 150),
       LineChartData(

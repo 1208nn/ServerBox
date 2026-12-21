@@ -60,19 +60,43 @@ extension _Grid on _ServerPageState {
     );
     final uptimer = ref.read(uptimerProvider);
 
+    final gridFocus = ServerGridFocusPref.current;
+    final folded = Stores.setting.collapseUIDefault.fetch();
+    final opensInPlace = _opensInPlace(context);
+    final prevGlobal = _gridItemCacheGlobal;
+    final globalChanged =
+        prevGlobal == null ||
+        prevGlobal.gridFocus != gridFocus ||
+        prevGlobal.folded != folded ||
+        prevGlobal.opensInPlace != opensInPlace ||
+        prevGlobal.selecting != _selecting ||
+        prevGlobal.menuId != _menuId ||
+        !setEquals(prevGlobal.selected, _selected);
+    if (globalChanged) {
+      _gridItemCache.clear();
+      _gridItemCacheGlobal = (
+        gridFocus: gridFocus,
+        folded: folded,
+        opensInPlace: opensInPlace,
+        selecting: _selecting,
+        menuId: _menuId,
+        selected: Set.of(_selected),
+      );
+    }
+
     final spec = _GridSpec(
       filtered: filtered,
       heroItem: heroItem,
       stored: ServerDensityPref.of(_tag.value),
-      gridFocus: ServerGridFocusPref.current,
+      gridFocus: gridFocus,
       textScale: _textScale,
-      folded: Stores.setting.collapseUIDefault.fetch(),
+      folded: folded,
       groups: groups,
       itemGroups: groups?.map((g) => g.items).toList(),
       rowPositions: rowPositions,
       unfolded: ServerCardExpanded.reader,
       uptimer: uptimer,
-      others: {},
+      others: _gridItemCache,
     );
 
     final serverIds = [
@@ -170,21 +194,41 @@ extension _Grid on _ServerPageState {
     final epoch = _heightCache.epoch;
     // Widgets of an earlier epoch report heights to a cache since invalidated.
     spec.others.removeWhere((k, _) => k.$3 != epoch);
-    final rest = spec.others.putIfAbsent(
+    final bucket = spec.others.putIfAbsent(
       (cons.maxWidth, density, epoch),
-      () => {
-        for (final item in spec.filtered)
-          item.cardKey: _buildItemConsumer(
-            item,
-            density: density,
-            rowPosition:
-                spec.rowPositions[item.cardKey] ?? RowCardPosition.single,
-            gridFocus: spec.gridFocus,
-            pageWidth: cons.maxWidth,
-            expanded: spec.unfolded(item.id),
-          ),
-      },
+      () => {},
     );
+    final liveKeys = <String>{};
+    final rest = <String, Widget>{};
+    for (final item in spec.filtered) {
+      final cardKey = item.cardKey;
+      liveKeys.add(cardKey);
+      final rowPosition = spec.rowPositions[cardKey] ?? RowCardPosition.single;
+      final expanded = spec.unfolded(item.id);
+      final sig = (
+        item is ServerCardItem ? cardKey : item,
+        item is ServerCardItem ? _promotedOf(item.id) : null,
+        _elementFlight.isFlying(cardKey),
+        rowPosition,
+        expanded,
+      );
+      final cached = bucket[cardKey];
+      if (cached != null && cached.sig == sig) {
+        rest[cardKey] = cached.widget;
+      } else {
+        final widget = _buildItemConsumer(
+          item,
+          density: density,
+          rowPosition: rowPosition,
+          gridFocus: spec.gridFocus,
+          pageWidth: cons.maxWidth,
+          expanded: expanded,
+        );
+        bucket[cardKey] = (sig: sig, widget: widget);
+        rest[cardKey] = widget;
+      }
+    }
+    bucket.removeWhere((k, _) => !liveKeys.contains(k));
 
     final hasServers = spec.filtered.any((i) => i is ServerCardItem);
     final rowInnerWidth = _rowInnerWidth(cons.maxWidth);
@@ -659,7 +703,7 @@ extension _Grid on _ServerPageState {
       },
     );
 
-    return RepaintBoundary(child: card);
+    return card;
   }
 
   Widget _buildEachBmcCard(
@@ -688,7 +732,7 @@ extension _Grid on _ServerPageState {
       },
     );
 
-    return RepaintBoundary(child: card);
+    return card;
   }
 
   Widget _buildEachUptimerCard(
@@ -719,7 +763,7 @@ extension _Grid on _ServerPageState {
       },
     );
 
-    return RepaintBoundary(child: card);
+    return card;
   }
 }
 
@@ -1070,5 +1114,5 @@ final class _GridSpec {
   final Map<String, RowCardPosition> rowPositions;
   final bool Function(String id) unfolded;
   final UptimerState uptimer;
-  final Map<(double, ServerListDensity, int), Map<String, Widget>> others;
+  final Map<(double, ServerListDensity, int), Map<String, ({Object sig, Widget widget})>> others;
 }

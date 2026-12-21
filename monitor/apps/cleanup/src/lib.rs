@@ -3,16 +3,19 @@
 //! root. The last scan is kept in the app's storage, as `sbm_parser` writes
 //! it.
 
-wit_bindgen::generate!({ path: ["../../wit", "wit"], world: "serverbox:cleanup/cleanup", generate_all });
+wit_bindgen::generate!({ path: ["../../wit", "../../wit-monitor", "wit"], world: "serverbox:cleanup/cleanup", generate_all });
 
 use exports::serverbox::cleanup::api::{self, Group, Item, Report};
 use exports::serverbox::cleanup::jobs;
 use sbm::app::types::Error;
-use sbm::app::{agent, host, job};
+use sbm::app::{job, root};
+use sbm::monitor::agent;
 use sbm_parser::cleanup as cl;
 use serde::{Deserialize, Serialize};
 
 struct App;
+
+sbm_plugin_sdk::define_store!(mod kv, super::sbm::app::store, super::sbm::app::types::Error);
 
 /// What is kept between calls: the parser's own items.
 #[derive(Serialize, Deserialize)]
@@ -24,11 +27,11 @@ struct Kept {
 const LAST: &str = "last";
 
 fn home() -> Result<String, Error> {
-    host::home().filter(|h| h.starts_with('/')).ok_or_else(|| Error::Unavailable("noHome".into()))
+    agent::home().filter(|h| h.starts_with('/')).ok_or_else(|| Error::Unavailable("noHome".into()))
 }
 
 fn last() -> Option<Kept> {
-    host::kv_get(LAST).and_then(|v| serde_json::from_str(&v).ok())
+    kv::get_json(LAST).ok().flatten()
 }
 
 fn now_ms() -> i64 {
@@ -60,7 +63,7 @@ fn report(kept: Kept) -> Report {
 
 /// A scan as root; items holding the agent's state are not cleanable.
 fn scan(home: &str, left: &[(String, String)]) -> Result<Vec<cl::Item>, Error> {
-    let out = host::exec_root(&cl::scan_script(home, left))?;
+    let out = root::exec(&cl::scan_script(home, left))?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     for line in stderr.lines() {
         job::line(line);
@@ -79,7 +82,7 @@ fn scan(home: &str, left: &[(String, String)]) -> Result<Vec<cl::Item>, Error> {
 
 fn keep(items: Vec<cl::Item>) -> Result<Report, Error> {
     let kept = Kept { at: now_ms(), items };
-    host::kv_set(LAST, &serde_json::to_string(&kept).map_err(|e| Error::Internal(e.to_string()))?)?;
+    kv::set_json(LAST, &kept)?;
     Ok(report(kept))
 }
 
@@ -97,13 +100,15 @@ impl jobs::Guest for App {
 
     fn clean(ids: Vec<String>) -> Result<Report, Error> {
         let home = home()?;
+        let mut unique = std::collections::HashSet::new();
+        let ids: Vec<String> = ids.into_iter().filter(|id| unique.insert(id.clone())).collect();
         // Refused on what the page saw; checked again on a fresh scan.
         let seen = last().ok_or_else(|| Error::FailedPrecondition("notScanned".into()))?;
         cl::check(&seen.items, &ids).map_err(|e| Error::InvalidArgument(e.into()))?;
         let left = agent::stack_leftovers();
         let now = scan(&home, &left)?;
         cl::check(&now, &ids).map_err(|e| Error::FailedPrecondition(format!("{e}: the machine changed since its scan")))?;
-        let freed: u64 = now.iter().filter(|i| ids.contains(&i.id)).map(|i| i.bytes).sum();
+        let freed: u64 = ids.iter().filter_map(|id| now.iter().find(|i| &i.id == id)).map(|i| i.bytes).sum();
         let status = job::run_root(&cl::clean_script(&home, &ids, &left))?;
         if status != 0 {
             return Err(Error::Internal(format!("the removal exited with {status}")));

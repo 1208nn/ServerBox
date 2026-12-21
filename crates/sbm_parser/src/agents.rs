@@ -50,15 +50,25 @@ impl Tool {
         self.id()
     }
 
-    /// The release installed, when its installer takes one: at least two
-    /// weeks old when chosen. pi's and Hermes' installers take none.
+    /// The release installed (or commit SHA for Hermes `v0.23.6`), chosen at
+    /// least two weeks old. pi's official installer accepts no version flag or
+    /// env var.
     pub fn pinned(self) -> Option<&'static str> {
         match self {
             Tool::Codex => Some("0.159.3"),
             Tool::ClaudeCode => Some("2.1.288"),
-            Tool::Pi | Tool::Hermes => None,
+            Tool::Pi => None,
             Tool::Opencode => Some("1.18.34"),
+            Tool::Hermes => Some("a6d60eda2aa6d0bf59189a79647ca8e35600a141"),
             Tool::Openclaw => Some("2026.9.8"),
+        }
+    }
+
+    /// Human-readable release label shown in UI surfaces.
+    pub fn pinned_label(self) -> Option<&'static str> {
+        match self {
+            Tool::Hermes => Some("v0.23.6"),
+            other => other.pinned(),
         }
     }
 
@@ -173,7 +183,10 @@ pub fn install_script(tool: Tool) -> String {
         Tool::ClaudeCode => format!("curl -fsSL https://claude.ai/install.sh | bash -s {}", tool.pinned().unwrap_or_default()),
         Tool::Pi => "curl -fsSL https://pi.dev/install.sh | sh".to_string(),
         Tool::Opencode => format!("curl -fsSL https://opencode.ai/install | bash -s -- --version {}", tool.pinned().unwrap_or_default()),
-        Tool::Hermes => "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive --skip-browser --skip-computer-use".to_string(),
+        Tool::Hermes => format!(
+            "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --commit {} --non-interactive --skip-browser --skip-computer-use",
+            tool.pinned().unwrap_or_default()
+        ),
         Tool::Openclaw => format!("curl -fsSL https://openclaw.ai/install-cli.sh | bash -s -- --version {} --no-onboard", tool.pinned().unwrap_or_default()),
     };
     format!("set -e\n{PATH_PRELUDE}\n{body}\n{} --version </dev/null", tool.binary())
@@ -308,9 +321,14 @@ f="$HOME/{rel}"
 d=$(dirname "$f")
 mkdir -p "$d"
 chmod 700 "$d"
-cat > "$f.sbm-part"
-chmod 600 "$f.sbm-part"
-mv -f "$f.sbm-part" "$f""#
+tmp=$(mktemp "$d/.sbm-part.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+cat > "$tmp"
+chmod 600 "$tmp"
+mv -f "$tmp" "$f""#
     )
 }
 
@@ -333,7 +351,7 @@ pub fn configure(tool: Tool, target: &Target, existing: &[Option<String>]) -> Re
     if !tool.apis().contains(&target.api) {
         return Err(ConfigureError::WrongApi);
     }
-    let plain = |s: &str| !s.is_empty() && s.len() <= 2048 && !s.chars().any(|c| c.is_control() || c == '"' || c == '\'' || c == '\\');
+    let plain = |s: &str| !s.is_empty() && s.len() <= 2048 && !s.starts_with('-') && !s.chars().any(|c| c.is_control() || c == '"' || c == '\'' || c == '\\');
     if !plain(&target.base_url) || !(target.base_url.starts_with("http://") || target.base_url.starts_with("https://")) || !plain(&target.model) {
         return Err(ConfigureError::Invalid);
     }
@@ -455,10 +473,11 @@ pub fn configure(tool: Tool, target: &Target, existing: &[Option<String>]) -> Re
             // it runs; the caller stops and starts it around this).
             let apply = format!(
                 r#"{PATH_PRELUDE}
-openclaw config patch --file "$HOME/{OPENCLAW_PATCH}" </dev/null
-status=$?
-rm -f "$HOME/{OPENCLAW_PATCH}"
-exit $status"#
+trap 'rm -f "$HOME/{OPENCLAW_PATCH}"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+openclaw config patch --file "$HOME/{OPENCLAW_PATCH}" </dev/null"#
             );
             Ok((vec![Write { path: OPENCLAW_PATCH, content: serde_json::to_string_pretty(&patch).unwrap_or_default() }], vec![apply]))
         }
@@ -516,7 +535,8 @@ mod tests {
         let out = sh(&read_file_command(".codex/config.toml"), b"");
         assert!(out.status.success());
         assert_eq!(out.stdout, b"key = 'sk'\n");
-        assert!(!home.path().join(".codex/config.toml.sbm-part").exists());
+        let entries: Vec<_> = std::fs::read_dir(file.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(entries, vec![std::ffi::OsStr::new("config.toml")]);
     }
 
     fn target(api: Api) -> Target {
@@ -550,7 +570,7 @@ mod tests {
         assert!(install_script(Tool::Codex).contains("--release 0.159.3"));
         assert!(install_script(Tool::ClaudeCode).contains("bash -s 2.1.288"));
         assert!(install_script(Tool::Openclaw).contains("--version 2026.9.8 --no-onboard"));
-        assert!(install_script(Tool::Hermes).contains("--non-interactive"));
+        assert!(install_script(Tool::Hermes).contains("--commit a6d60eda2aa6d0bf59189a79647ca8e35600a141 --non-interactive"));
         assert!(Tool::ALL.iter().all(|t| !install_script(*t).contains("sudo")));
         // Removal ends by checking it is gone; data stays unless asked.
         assert!(uninstall_script(Tool::Codex, false).ends_with(r#"[ -z "$was" ] || [ ! -e "$was" ]"#));
@@ -628,6 +648,12 @@ mod tests {
         assert_eq!(configure(Tool::Pi, &t, &[None]), Err(ConfigureError::Invalid));
         let mut t = target(Api::OpenaiCompletions);
         t.base_url = "file:///etc".into();
+        assert_eq!(configure(Tool::Pi, &t, &[None]), Err(ConfigureError::Invalid));
+        let mut t = target(Api::OpenaiCompletions);
+        t.model = "--exec".into();
+        assert_eq!(configure(Tool::Hermes, &t, &[None]), Err(ConfigureError::Invalid));
+        let mut t = target(Api::OpenaiCompletions);
+        t.model = "-m".into();
         assert_eq!(configure(Tool::Pi, &t, &[None]), Err(ConfigureError::Invalid));
     }
 }

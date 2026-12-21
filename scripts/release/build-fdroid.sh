@@ -52,6 +52,13 @@ case "$variant" in
   *) echo "usage: $0 [all|arm64|arm|amd64]" >&2; exit 2 ;;
 esac
 
+for cmd in python3 openssl; do
+  command -v "$cmd" >/dev/null 2>&1 || {
+    echo "Missing required command: $cmd" >&2
+    exit 1
+  }
+done
+
 if [ "${FDROID_OFFLINE:-false}" = true ]; then
   # The hook runs cargo with hooks_runner's environment allowlist, so
   # CARGO_NET_OFFLINE would never reach it. Cargo does read config from its
@@ -85,7 +92,7 @@ if [ "${FDROID_OFFLINE:-false}" = true ]; then
     exit 1
   }
   installed_targets="$(rustup target list --installed --toolchain "$rust_toolchain")"
-  for target in "${rust_targets[@]}"; do
+  for target in "${rust_targets[@]}" wasm32-wasip2; do
     grep -qxF -- "$target" <<< "$installed_targets" || {
       echo "Rust target $target is not installed; run prepare-fdroid.sh" >&2
       exit 1
@@ -136,6 +143,22 @@ dart --packages="$REPO_ROOT/scripts/release/empty-package-config.json" \
   "$REPO_ROOT/scripts/release/prune_android_dev_plugins.dart"
 dart --packages="$REPO_ROOT/scripts/release/empty-package-config.json" \
   "$REPO_ROOT/scripts/release/map_plugin_registrant_package.dart"
+
+# Build all first-party Wasm plugins deterministically into `assets/plugins/`
+# before Flutter bundles assets into the APK. Never pass
+# `--skip-verify-signature`: shipping a mismatched `SIGNATURE` causes the app
+# to reject the bundled plugin with `badSignature`.
+# F-Droid builds directly on a linux/amd64 Debian glibc host (without
+# `--docker`), matching `DEFAULT_BUILDER_IMAGE` used by Ubuntu CI and macOS
+# signing builds so emitted `wasm32-wasip2` bytes match `plugins/*/SIGNATURE`.
+plugin_build_args=(--toolchain "$rust_toolchain")
+if [ "${FDROID_OFFLINE:-false}" = true ]; then
+  plugin_build_args+=(--offline)
+else
+  rustup toolchain install "$rust_toolchain" --profile minimal --no-self-update
+  rustup target add --toolchain "$rust_toolchain" wasm32-wasip2
+fi
+python3 "$REPO_ROOT/scripts/plugin-dev.py" build-bundled "${plugin_build_args[@]}"
 
 rm -rf build/app/outputs/apk/release build/app/outputs/flutter-apk
 flutter build apk \

@@ -16,7 +16,7 @@ description: Desk 应用与 Monitor 面板 Desk 之间的约定，包括沙箱�
 
 第三方应用不会在面板自身的页面中运行：其中的代码可能读取会话 token，并以当前登录账号的身份执行操作。frame 使用
 `sandbox="allow-scripts"`，不带 `allow-same-origin`，因此运行在不透明 origin 中。Monitor 提供已安装软件包时会附带
-`Content-Security-Policy: sandbox allow-scripts allow-forms; default-src 'self'; connect-src 'none'`，
+`Content-Security-Policy: sandbox allow-scripts allow-forms; default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'`，
 因此即使直接打开软件包，也仍处于沙箱中。
 
 沙箱不能阻止应用发送它读取到的内容：`connect-src 'none'` 会阻止请求，但 frame 可以导航到任意 URL；在 Chromium 中，WebRTC 也不受 `connect-src` 限制。因此，Desk 只通过交给 frame 首个页面的 `MessagePort` 与应用通信；frame 加载其他页面时，Desk 会关闭 bridge 并移除 frame，因此应用导航到的页面不能再以应用身份操作。**获准的应用可以读取其权限允许的所有内容**，批准对话框会说明这一点。
@@ -96,11 +96,12 @@ Manifest 列出应用需要的权限。Monitor 会在每次调用时检查权限
 |---|---|---|
 | `notifications` | `notify` | — |
 | `background` | 后台运行和 `keepAlive` | — |
-| `status` | 后端读取状态样本 | — |
-| `process` | 后端的 `exec` 和 job 的 `run`：以 Monitor 的系统账户运行脚本 | 是 |
-| `root` | 后端的 `exec-root` 和 job 的 `run-root`：以 root 运行脚本，使用 Desk 为该次调用或 job 请求的 sudo 密码 | 是 |
-| `providers` | 后端的 `providers` 和 `endpoint`：Agent 模式的 provider，以及每个 provider 的 key | 是 |
-| `network` | 后端的 `http`：从 Monitor 发出请求（loopback 直接访问，其余请求使用 Monitor 的 proxy 配置；不跟随 redirect），以及下载文件并通过 SHA-256 校验后写入应用目录 | 是 |
+| `status` | 后端通过 `metrics.query-latest` / `metrics.query-series` 读取 `core.*` 状态指标 | — |
+| `metrics` | 后端通过 `metrics.publish` 发布自定义时序指标 | — |
+| `process` | 后端的 `shell.exec` 和 job 的 `job.run`：以 Monitor 的系统账户运行脚本 | 是 |
+| `root` | 后端的 `root.exec` 和 job 的 `job.run-root`：以 root 运行脚本，使用 Desk 为该次调用或 job 请求的 sudo 密码 | 是 |
+| `providers` | 后端的 `agent.providers` 和 `agent.endpoint`：Agent 模式的 provider，以及每个 provider 的 key | 是 |
+| `network` | 后端的 `http`：从 Monitor 发出请求（loopback 直接访问，其余请求使用 Monitor 的 proxy 配置；不跟随 redirect），以及下载文件并通过 SHA-256 校验后写入应用目录（需同时具备 `process` 或 `root`） | 是 |
 
 所有者在 **设置 → 应用** 中安装应用并批准。批准会关联软件包（其 SHA-256），并要求再次输入 Monitor 密码；上传软件包时不要求密码，因此**任何新软件包，无论版本或权限如何，都必须再次批准**。移除应用时也会删除其存储的数据。
 
@@ -113,11 +114,12 @@ Manifest 列出应用需要的权限。Monitor 会在每次调用时检查权限
 
 ## 后端（`wasm`）
 
-- `backend.wasm` 是 WebAssembly **component**（WASI 0.2、`wasm32-wasip2`），属于包含 `sbm:app/imports`（仓库中的 `monitor/wit/app.wit`）的 world，并导出应用服务：`api`（一元调用），以及在有需要时导出的 `jobs`。每个函数都返回 `result<T, error>`；`error` 使用 gRPC 标准 code（`invalid-argument`、`not-found`、`already-exists`、`permission-denied`、`failed-precondition`、`unavailable`、`deadline-exceeded`、`cancelled`、`internal`）。
-- 应用自己的 WIT 是其类型化约定。frame 指定函数名，并将参数作为一个 JSON object 传入：名称使用 camelCase，`variant` 表示为 `{ tag, val }`，`option` 表示为 `null`，`result` 表示为 `{ ok }` 或 `{ err }`。安装时会拒绝 resource、stream 和嵌套 option。
-- Monitor 使用 wasmtime 运行 component：每个软件包只编译一次，每次调用或 job 都创建新 instance（需要持久化的数据通过 `kv` 保存）；不预先打开目录，不提供环境变量、参数或网络。
-- **Host function**：`log`；`kv-get`、`kv-set`、`kv-remove`（应用自身存储，JSON 文本）；`home`；`data-dir`（应用自己的目录，权限为 `0700`，不会由 File API 提供，移除应用时删除）；`status`（需要 `status`）；`exec`（需要 `process`，遵守 Monitor 的命令限制）；`exec-root`（需要 `root` 和请求中的 sudo 密码，否则返回 `permission-denied("sudo")`）；`holds-state`、`stack-leftovers`、`web-apps`、`shared-dir`、`stacks` 和 `models-changed`（查询 Monitor 所知的自身状态和 Web 应用；获得 `process` 或 `root` 权限的应用不会获知其他应用）；`http.fetch`、`http.fetch-lines`（按接收顺序读取 body）和 `http.download`（需要 `network`）；`providers` 和 `endpoint`（需要 `providers`）。在 job 中还可用：`line`（写入日志），`run`（以 Monitor 账户身份运行，并将输出流式写入日志），`run-root`（以 root 身份运行）和 `private-file`（将 secret 写入 `0600` 文件，job 结束时删除；脚本通过路径读取，不会将其写入日志、参数或 audit）。host function 执行时会根据传输规则检查权限。
+- `backend.wasm` 是 WebAssembly **component**（WASI 0.2、`wasm32-wasip2`），属于包含 `sbm:app/imports`（规范源文件 `crates/sbm_app_runtime/wit/app.wit`，镜像至 `monitor/wit/app.wit`）及可选 `sbm:monitor/imports`（规范源文件 `crates/sbm_app_runtime/wit-monitor/monitor.wit`，镜像至 `monitor/wit-monitor/monitor.wit`）的 world，并按需导出 `api`（一元调用）、`jobs`、`sbm:app/ui`、`sbm:app/hooks`、`sbm:app/probes` 或 `sbm:monitor/background`。每个函数都返回 `result<T, error>`；`error` 使用 gRPC 标准 code（`invalid-argument`、`not-found`、`already-exists`、`permission-denied`、`failed-precondition`、`resource-exhausted`、`unimplemented`、`unavailable`、`deadline-exceeded`、`cancelled`、`internal`）。
+- 应用自己的 WIT 是其类型化约定。frame 指定函数名，并将参数作为一个 JSON object 传入：名称使用 camelCase，`variant` 表示为 `{ tag, val }`，`option` 表示为 `null`，`result` 表示为 `{ ok }` 或 `{ err }`。对于导出的函数（如 `api` 和 `jobs`），安装时会拒绝 resource、stream 和嵌套 option（`option<option<…>>`）。安装时还会根据组件导入的 host 接口与后台导出校验 `manifest.permissions`（`sbm:app/shell` → `process`、`sbm:app/root` → `root`、`sbm:app/http` 与 `sbm:monitor/http` → `network`、`sbm:monitor/notify` → `notifications`、`sbm:monitor/schedule` 与导出 `sbm:monitor/background` → `background`）。
+- Monitor 使用 wasmtime 运行 component：每个软件包只编译一次，不预先打开目录，不提供环境变量、参数或网络。在传输校验通过的情况下，非 job、非 sudo 调用会按应用和用户（及匹配的权限集合）复用驻留池（`ResidentPool`）中的实例，`probes.parse` 会复用 `probe:local` 实例；job、sudo 调用、后台任务、不安全传输调用以及发生 trap、错误、超时或取消（会驱逐驻留实例）后的调用则使用新实例；需要持久化的数据仍通过 `sbm:app/store` 保存。
+- **跨端 Host function（`sbm:app`）**：`host.log`、`host.locale`；`shell.exec`（需要 `process`，遵守 Monitor 的命令限制）；`root.exec`（需要 `root` 和请求中的 sudo 密码，否则返回 `permission-denied("sudo")`）；`store.get`、`store.set`、`store.delete`、`store.clear-bucket`、`store.list-entries`、`store.usage`（由每个插件独立的 SQLite 数据库承载）；`metrics.publish`、`metrics.query-latest`、`metrics.query-series`（读取 `core.*` 含 `core.host.*` 需要 `status`）；`http.fetch`（需要 `network`）；在 job 中还可用 `job.line`、`job.run`（`process`）、`job.run-root`（`root`）。
+- **Monitor 专属 Host function（`sbm:monitor`）**：`agent.home`、`agent.data-dir`（应用自己的 `0700` 目录，不会由 File API 提供，移除应用时删除；二者需要 `process` 或 `root`）、`agent.private-file`（将 secret 写入 `0600` 文件，job 结束时删除）、`agent.holds-state`、`agent.stack-leftovers`、`agent.web-apps`、`agent.shared-dir`、`agent.stacks`、`agent.models-changed`、`agent.providers` 与 `agent.endpoint`（需要 `providers`）；`http.fetch-lines` 与 `http.download`（需要 `network`；`download` 另需 `process` 或 `root`）；`series.append`、`series.query`、`series.delete`（持久化 SQLite 时序表）；`notify.send`（需要 `notifications`）；`schedule.list-tasks`、`schedule.set`、`schedule.run-now`（需要 `background`）。权限会在安装期按导入检查，并在每次运行时按规则校验。
 - **限制**：64 MiB 内存；guest 自身 CPU 时间达到 10 秒后 trap（host function 的耗时不计入）；一次调用最多 60 秒；同时最多 8 次调用（超出时返回 `429`）。trap 返回 `422 { error: "trap" }`。
-- **调用和 job**：`POST /apps/{id}/call` 和 `POST /apps/{id}/jobs` 接收 `{ function, args, sudo? }`（`sudo` 为 `{ password, remember }`；先尝试密码，错误时返回 `403 sudo_rejected`；`remember` 会在内存中保留密码 15 分钟）。每个应用一次只能运行一个 job（否则返回 `409`），直到 job 返回或调用 `POST /apps/{id}/jobs/cancel`；通过 `GET /apps/{id}/jobs?since=` 读取状态。需要 root 的操作和所有 job 都会以应用名记入 audit。
+- **调用和 job**：`POST /api/v1/apps/{id}/call` 和 `POST /api/v1/apps/{id}/jobs` 接收 `{ function, args, sudo? }`（`sudo` 为 `{ password, remember }`；先尝试密码，错误时返回 `403 sudo_rejected`；`remember` 会在内存中保留密码 15 分钟）。每个应用一次只能运行一个 job（否则返回 `409`），直到 job 返回或调用 `POST /api/v1/apps/{id}/jobs/cancel`；通过 `GET /api/v1/apps/{id}/jobs?since=` 读取状态。需要 root 的操作和所有 job 都会以应用名记入 audit。
 
-仓库中的示例：`monitor/examples/desk-app-hello`（`web`）和 `monitor/examples/desk-app-uptime`（`wasm`，Rust component）。
+仓库中的示例：`monitor/examples/desk-app-hello`（`web`）、`monitor/examples/desk-app-uptime`（`wasm`，带网页 UI 的 Rust component）、`monitor/examples/plugin-native-demo`（`wasm`，基于 `sbm:app/ui` 的声明式原生 UI）以及 `plugins/*` 下的第一方插件。

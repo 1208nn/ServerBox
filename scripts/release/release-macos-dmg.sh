@@ -431,6 +431,8 @@ require_cmd hdiutil
 require_cmd lipo
 require_cmd spctl
 require_cmd realpath
+require_cmd python3
+require_cmd docker
 require_file /usr/libexec/PlistBuddy
 
 WORKSPACE_PATH="${WORKSPACE_PATH:-$REPO_ROOT/macos/Runner.xcworkspace}"
@@ -471,6 +473,10 @@ CURRENT_PROJECT_VERSION="${CURRENT_PROJECT_VERSION_OVERRIDE:-$DEFAULT_CURRENT_PR
 RELEASE_TAG="${RELEASE_TAG:-v${MARKETING_VERSION}}"
 RELEASE_TITLE="${RELEASE_TITLE:-$RELEASE_TAG}"
 DMG_BASENAME="${DMG_BASENAME:-${APP_ASSET_NAME}-${MARKETING_VERSION}}"
+
+# Build all first-party Wasm plugins in the pinned reproducible Linux container
+# and verify their committed `plugins/*/SIGNATURE` files before bundling.
+(cd "$REPO_ROOT" && python3 scripts/plugin-dev.py build-bundled --docker)
 
 # The archive builds the Flutter side from files `flutter build` writes into
 # macos/Flutter/ephemeral (Generated.xcconfig, the plugins' Swift package). A

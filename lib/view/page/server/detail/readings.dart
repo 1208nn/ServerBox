@@ -63,13 +63,17 @@ extension on _ServerDetailPageState {
   Widget _buildMetrics(
     ServerState srv, {
     required bool wide,
+    MetricWindow? precomputedWindow,
+    List<DetailMetric>? precomputedViews,
   }) {
-    final window = _window(srv);
-    final views = serverDetailMetrics(
-      srv,
-      window,
-      deviceSeries: (kind) => _deviceSeries(srv, window, kind),
-    );
+    final window = precomputedWindow ?? _window(srv);
+    final views =
+        precomputedViews ??
+        serverDetailMetrics(
+          srv,
+          window,
+          deviceSeries: (kind) => _deviceSeries(srv, window, kind),
+        );
     if (views.isEmpty) return UIs.placeholder;
     final canMatrix = detailCanMatrix(views);
     final serverId = srv.spi.id;
@@ -146,20 +150,10 @@ extension on _ServerDetailPageState {
                 ? '${(freqMhz / 1000).toStringAsFixed(2)} GHz'
                 : '${freqMhz.round()} MHz')
           : srv.status.cpu.brandLabel;
-      final scheme = Theme.of(context).colorScheme;
       final card = CardX(
         radius: BorderRadius.circular(14),
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: scheme.outlineVariant.withValues(alpha: 0.28),
-              width: 0.9,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -237,8 +231,7 @@ extension on _ServerDetailPageState {
               ],
             ),
           ),
-        ),
-      );
+        );
       if (!inHeroSide && cores != null) {
         return KeyedSubtree(key: _coresCardKey, child: card);
       }
@@ -262,10 +255,7 @@ extension on _ServerDetailPageState {
             rangeLabel: _rangeLabel(wide: true),
             onFocus: _selectMetric,
           ),
-          if (sideCard != null) ...[
-            UIs.height7,
-            sideCard,
-          ],
+          ?sideCard,
         ],
       );
     }
@@ -291,7 +281,6 @@ extension on _ServerDetailPageState {
           staleAt: serverStaleSince(srv),
           onSelect: _selectMetric,
         ),
-        const SizedBox(height: 11),
         if (wide && hasCompanion)
           LayoutBuilder(
             builder: (context, cons) {
@@ -375,10 +364,7 @@ extension on _ServerDetailPageState {
                               ignoring: !promoteCoresFullWidth,
                               child: Opacity(
                                 opacity: fullFactor,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(top: 11),
-                                  child: fullCompanion,
-                                ),
+                                child: fullCompanion,
                               ),
                             ),
                           ),
@@ -391,42 +377,80 @@ extension on _ServerDetailPageState {
           )
         else ...[
           focusCard,
-          if (companionCard(inHeroSide: false) case final companion?) ...[
-            const SizedBox(height: 11),
-            companion,
-          ],
+          ?companionCard(inHeroSide: false),
         ],
       ],
     );
   }
 
-  Widget _topProcsTable(ServerState srv, {bool standalone = false}) =>
-      DetailTopProcsTable(
-        procs: srv.status.topProcs,
-        standalone: standalone,
-        onOpen: ServerFuncBtn.process.availableOn(srv.spi, srv.agentAccess)
-            ? () => runServerFunc(ServerFuncBtn.process, srv.spi, context, ref)
-            : null,
-      );
+  Widget _topProcsTable(
+    ServerState srv, {
+    bool standalone = false,
+    String? meta,
+  }) => DetailTopProcsTable(
+    procs: srv.status.topProcs,
+    standalone: standalone,
+    meta: meta,
+    onOpen: ServerCapabilities.ofSpi(srv.spi, granted: srv.agentAccess).shell
+        ? () => unawaited(
+            PluginRunPage.route.go(
+              context,
+              args: PluginRunArgs('serverbox.process', initialServerId: srv.spi.id),
+            ),
+          )
+        : null,
+  );
 
-  Widget? _buildTopProcsCard(ServerState srv) {
+  Widget? _buildTopProcsCard(
+    ServerState srv, {
+    List<ffi.PluginInfo> inlinePlugins = const [],
+  }) {
     if (srv.status.topProcs.isEmpty) return null;
-    final scheme = Theme.of(context).colorScheme;
+    final hasShell = ServerCapabilities.ofSpi(
+      srv.spi,
+      granted: srv.agentAccess,
+    ).shell;
+    final hasProcessInline = inlinePlugins.any((p) => p.id == 'serverbox.process');
+    // When `serverbox.process` is placed inline on a host with shell access, the
+    // native Process header already displays its MetricStore summary and taps
+    // directly into `serverbox.process` — omit the duplicate inline row consistently
+    // across cold start and non-Linux hosts while keeping other compute-slot
+    // plugins visible.
+    final remainingInline = hasShell
+        ? inlinePlugins.where((p) => p.id != 'serverbox.process').toList()
+        : inlinePlugins;
     return CardX(
       radius: BorderRadius.circular(14),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: scheme.outlineVariant.withValues(alpha: 0.28),
-            width: 0.9,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              14,
+              16,
+              remainingInline.isNotEmpty ? 10 : 13,
+            ),
+            child: hasProcessInline
+                ? Consumer(
+                    builder: (ctx, procRef, _) => _topProcsTable(
+                      srv,
+                      standalone: true,
+                      meta: readProcessSummary(
+                        procRef,
+                        srv.spi.id,
+                      )?.badgeText(ctx.l10n),
+                    ),
+                  )
+                : _topProcsTable(srv, standalone: true),
           ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
-          child: _topProcsTable(srv, standalone: true),
-        ),
+          if (remainingInline.isNotEmpty)
+            PluginInlineSlotGroup(
+              plugins: remainingInline,
+              serverId: srv.spi.id,
+            ),
+        ],
       ),
     );
   }
@@ -527,17 +551,8 @@ extension on _ServerDetailPageState {
       key: _focusCardKey,
       child: CardX(
         radius: BorderRadius.circular(14),
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: scheme.outlineVariant.withValues(alpha: 0.28),
-              width: 0.9,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             child: LayoutBuilder(
               builder: (_, box) {
                 final wideChips = wide && box.maxWidth >= 460;
@@ -775,8 +790,7 @@ extension on _ServerDetailPageState {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _buildCompactModeBtn({
@@ -948,9 +962,14 @@ extension on _ServerDetailPageState {
       );
     }
 
-    final devices = MetricDevices.of(srv, m.kind, window: window);
-    if (devices == null) return null;
     final hasSeries = _deviceSeries(srv, window, m.kind) != null;
+    final devices = MetricDevices.of(
+      srv,
+      m.kind,
+      window: window,
+      computeSeries: false,
+    );
+    if (devices == null) return null;
     final label = hasSeries
         ? l10n.devicesPlottedFmt(
             _plottedDevices(m.kind, devices).length,
@@ -976,6 +995,7 @@ extension on _ServerDetailPageState {
               currentSrv,
               kind,
               window: _window(currentSrv),
+              computeSeries: false,
             );
             if (devices == null) return UIs.placeholder;
             final plotted = _plottedDevices(kind, devices).toSet();

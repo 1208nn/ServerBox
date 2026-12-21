@@ -46,7 +46,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPILE_SECONDS = 1.5
 # Estimated work per shard; a shard costs ~3 minutes of setup before it runs.
 SHARD_SECONDS = 240
-MAX_SHARDS = 4
+MAX_SHARDS = 6
 
 TEST_CONFIG = "test/flutter_test_config.dart"
 # Architectural guardrail tests scan `lib/` as a whole rather than importing
@@ -74,6 +74,16 @@ RUST_ALL = re.compile(
 )
 # Matched by the shared filter, read by no cargo build.
 RUST_IGNORED = re.compile(r"^pubspec\.(yaml|lock)$")
+# Standalone plugin crates: their own CI step builds and tests them; in the
+# workspace only the tests reading the bundled `.fsba`/manifests see them.
+PLUGIN_SOURCES = re.compile(r"^(plugins/|scripts/plugin-dev\.py$)")
+PLUGIN_READERS = {"sbm_app_runtime", "server_box_monitor"}
+PLUGIN_TEST_PATHS = (
+    "test/unit/app/bundled_assets_test.dart",
+    "test/unit/app/prune_android_dev_plugins_test.dart",
+    "test/widget/plugin_ui_test.dart",
+)
+PLUGIN_TEST_PREFIX = "test/unit/plugin/"
 # What has doctests: every library kind but the C ones.
 DOC_KINDS = {"lib", "rlib", "dylib", "proc-macro"}
 
@@ -105,10 +115,13 @@ def changed_paths(changed: str | None) -> list[str] | None:
 def names(text: str, path: str) -> bool:
     """Whether [text] names [path] or a directory of it in a literal (`'a/b`,
     `"../a/b/c"`); a top-level directory only as the whole literal (`'store'`),
-    since `'lib/` or `'ios/` begins any number of unrelated ones."""
+    since `'lib/` or `'ios/` begins any number of unrelated ones. `'plugins'`
+    is skipped because it collides with JSON keys and localization identifiers."""
     patterns = []
     if "/" in path:
-        patterns.append(r"""['"]""" + re.escape(path.split("/", 1)[0]) + r"""['"]""")
+        top = path.split("/", 1)[0]
+        if top != "plugins":
+            patterns.append(r"""['"]""" + re.escape(top) + r"""['"]""")
     while True:
         patterns.append(r"""['"/]""" + re.escape(path) + r"""['"/]""")
         if path.count("/") < 2:
@@ -503,6 +516,14 @@ def select_dart(tests: list[str], changed: list[str] | None) -> tuple[list[str],
                 touched |= {
                     t for t in tests if t.startswith(ARCH_GUARD_PREFIX)
                 }
+        elif PLUGIN_SOURCES.search(path):
+            plugin_tests = {
+                t for t in tests
+                if t in PLUGIN_TEST_PATHS or t.startswith(PLUGIN_TEST_PREFIX)
+            }
+            if not plugin_tests:
+                return tests, f"no plugin tests match {path}"
+            direct_tests |= plugin_tests
         elif m := SUBMODULE.search(path):
             # A Dart package the app takes, a crate of the workspace, or
             # neither (the panel's `packages/webui`).
@@ -582,6 +603,9 @@ def plan_rust(changed_file: str | None) -> dict:
             continue
         if RUST_ALL.search(path):
             return rust_result(f"{path} changes every package", members, everything)
+        if PLUGIN_SOURCES.search(path):
+            hit |= PLUGIN_READERS & members.keys()
+            continue
         owners = {
             n for n, m in members.items()
             if under(path, m["dir"]) or under(m["dir"], path)

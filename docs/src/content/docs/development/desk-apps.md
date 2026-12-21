@@ -6,6 +6,7 @@ description: Build third-party apps for the Monitor panel's desk with serverbox-
 A desk app is a static web bundle that the Monitor panel runs in a window,
 inside a sandboxed frame. It is packaged as a `.fsba` file, which the
 Monitor's owner installs and approves (see [Desk Apps](/docs/advanced/monitor-desk-apps/)).
+To build a cross-platform WebAssembly plugin with declarative native UI for both the Flutter App and Monitor, see [Developing Plugins](/docs/development/plugins/).
 The full contract, including the message protocol, is the
 [Desk App Reference](/docs/development/desk-app-reference/).
 
@@ -102,7 +103,7 @@ fields.
   "publisher": "acme",
   "name": "notes",
   "version": "1.0.0",
-  "api": 1,
+  "api": 2,
   "kind": "web",
   "title": { "en": "Notes", "zh-CN": "笔记" },
   "glyph": "sticky_note_2",
@@ -121,7 +122,7 @@ fields.
 | `title` | A string, or translations by locale with `en` required; up to 64 characters |
 | `glyph` | A Material Symbols Rounded name, such as `sticky_note_2` |
 | `tone` | `berry`, `soft`, `ink`, `sky`, `teal`, `violet`, `amber`, `leaf`, `pale`, `bright` or `mist` |
-| `permissions` | See [Permissions](/docs/advanced/monitor-desk-apps/#permissions). A `web` app may ask for `notifications` and `background`; a `wasm` app also for `status`, `process` and `root` |
+| `permissions` | See [Permissions](/docs/advanced/monitor-desk-apps/#permissions). A `web` app may ask for `notifications` and `background`; a `wasm` app also for `status`, `metrics`, `process`, `root`, `providers`, and `network` |
 | `instances` | How many windows may be open, 1 to 8 (default 1) |
 | `size`, `min_size` | `{ "width", "height" }`: the first window's size and the smallest allowed |
 | `opens` | `{ "ext": ["md", "txt"], "dirs": false }`: the files (`"*"` for any) and whether folders the app offers to open in Files' "Open with" |
@@ -143,7 +144,7 @@ the template's `npm run pack` does this.
 
 `backend.wasm` is a WebAssembly component (`wasm32-wasip2`). Its world
 includes `sbm:app/imports`
-([`monitor/wit/app.wit`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/wit/app.wit))
+([`crates/sbm_app_runtime/wit/app.wit`](https://github.com/lollipopkit/ServerBox/blob/main/crates/sbm_app_runtime/wit/app.wit), mirrored to [`monitor/wit/app.wit`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/wit/app.wit))
 and exports the app's own service, written in WIT as a gRPC service is in
 protobuf: `api`, functions the frame calls and waits for, and `jobs`, longer
 work the Monitor runs as the app's job (one at a time), its lines streamed to
@@ -176,18 +177,26 @@ camelCase, a `variant` as `{ tag, val }`, an `option` as `null` or its value, a
 installed and refuses one whose functions take or answer resources or
 streams.
 
-The Monitor runs it with wasmtime, in a fresh instance for each call or job;
-what an app keeps goes through `kv`. It has no files, network or environment
-of its own. Host functions:
+The Monitor runs it with wasmtime. Non-job, non-sudo calls (when transport
+reach succeeds) reuse a pooled resident instance keyed by app and user (with
+matching permissions), and `probes.parse` reuses a `probe:local` instance.
+Jobs, sudo calls, background runs, insecure-transport calls, and calls after a
+trap, error, timeout, or cancellation (which evict the pooled instance) use
+fresh instances; persistent state goes through `sbm:app/store`. It has no
+files, network or environment of its own. Host functions:
 
 | Function | Needs |
 |---|---|
-| `log` | — |
-| `kv-get`, `kv-set`, `kv-remove` | — (the calling account's app storage, JSON texts) |
-| `status` | `status` |
-| `exec` | `process`: a script as the Monitor's system account |
-| `exec-root` | `root`, and the sudo password the desk asked for with this call or job |
-| `job.line`, `job.run-root` | In a job: a line of its log; a script as root, its output streamed to the log |
+| `host.log` | — |
+| `store.*` (`get`, `set`, `delete`, `clear-bucket`, `list-entries`, `usage`) | — (the plugin's isolated store; use `sbm_plugin_sdk::define_store!` for default-bucket KV helpers) |
+| `metrics.publish` | `metrics`: publish custom server metrics to the host `MetricStore` |
+| `metrics.query-latest` / `metrics.query-series` | `status` for `core.*` (including `core.host.*`) |
+| `http.fetch` | `network`: outbound HTTP request |
+| `sbm:monitor/http` (`fetch-lines`, `download`) | `network`: Monitor-only; a response read line by line, or a download checked by its SHA-256 into the app's folder |
+| `shell.exec` | `process`: a script as the Monitor's system account |
+| `root.exec` | `root`, and the sudo password the desk asked for with this call or job |
+| `job.line`, `job.run`, `job.run-root` | In a job: a line of its log; a script as the account (`process`) or root (`root`), output streamed to the log |
+| `sbm:monitor/*` (`agent`, `http`, `series`, `notify`, `schedule`) | Monitor-only host interfaces (permissions checked by import at install and at runtime) |
 
 To run as root, the frame asks with `sudo: { title, body, confirmWord? }`;
 the desk shows its own dialog with that text under the app's name, and sends

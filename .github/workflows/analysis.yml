@@ -141,9 +141,9 @@ jobs:
           # files the crates read from outside themselves: the catalogs and
           # themes the agent embeds or tests, sbm_virt's fixtures, and the
           # clients `protocol_clients.rs` holds to the protocol number.
-          rust="$shared|^crates/|^third_party/|^monitor/|^Cargo\.(toml|lock)$|^\.config/nextest\.toml$"
+          rust="$shared|^crates/|^third_party/|^monitor/|^plugins/|^scripts/(plugin-dev\.py|build-desk-app\.sh)$|^Cargo\.(toml|lock)$|^\.config/nextest\.toml$"
           rust_exclude='^monitor/(frontend|sdk)/'
-          rust_reads='^store/|^test/fixtures/(pve|virt_tls)/|^assets/(yabs\.b64$|catalog/)|^docs/examples/|^ios/(StatusWidget|WatchApp)/|^android/app/src/main/kotlin/tech/lolli/toolbox/widget/|^monitor/frontend/src/lib/protocol\.ts$'
+          rust_reads='^store/|^test/fixtures/(pve|virt_tls)/|^assets/catalog/|^docs/examples/|^ios/(StatusWidget|WatchApp)/|^android/app/src/main/kotlin/tech/lolli/toolbox/widget/|^monitor/frontend/src/lib/protocol\.ts$'
           rust_files="$({ covered "$rust" "$rust_exclude"; covered "$rust_reads"; } | sort -u)"
           decide rust "$rust_files"
           if [[ -n "$strict" ]]; then
@@ -183,7 +183,7 @@ jobs:
           # `dart_analyze` omits native-only paths so pure Rust edits skip
           # `flutter analyze` unless `lib/src/rust/` or Dart files change too.
           dart_exclude='^crates/sbm_native/'
-          dart="$shared|^lib/|^test/|^integration_test/|^hook/|^native/tailscale/|^crates/|^third_party/|^macos/|^Cargo\.(toml|lock)$|^(analysis_options|l10n|build)\.yaml$|^docs/(schemas|examples)/|^gone:docs/src/content/docs/|^store/|^assets/|^\.claude/skills/serverbox-help/|^ios/[^/]+/(Info(-[A-Za-z]+)?\.plist|PrivacyInfo\.xcprivacy)$|^ios/Runner\.xcodeproj/project\.pbxproj$|^android/app/src/main/(AndroidManifest\.xml|res/xml/)|^scripts/release/(release-macos-dmg\.sh|verify_android_version_codes\.dart)$"
+          dart="$shared|^lib/|^test/|^integration_test/|^hook/|^native/tailscale/|^crates/|^third_party/|^plugins/|^monitor/examples/plugin-native-demo/|^scripts/plugin-dev\.py$|^macos/|^Cargo\.(toml|lock)$|^(analysis_options|l10n|build)\.yaml$|^docs/(schemas|examples)/|^gone:docs/src/content/docs/|^store/|^assets/|^\.claude/skills/serverbox-help/|^ios/[^/]+/(Info(-[A-Za-z]+)?\.plist|PrivacyInfo\.xcprivacy)$|^ios/Runner\.xcodeproj/project\.pbxproj$|^android/app/src/main/(AndroidManifest\.xml|res/xml/)|^scripts/release/(release-macos-dmg\.sh|verify_android_version_codes\.dart)$"
           emit dart "$dart" "$dart_exclude"
           dart_analyze="$shared|^lib/|^test/|^integration_test/|^hook/|^analysis_options\.yaml$|^l10n\.yaml$|^build\.yaml$"
           emit dart_analyze "$dart_analyze"
@@ -310,6 +310,73 @@ jobs:
           go vet -tags="$tags" ./...
           go test -race -v -tags="$tags" ./...
 
+  # Desk app packages (`store/desk/*.fsba`) are built from source in pinned
+  # Node/Rust containers and verified against committed `monitor/apps/*/SIGNATURE`.
+  deskApps:
+    name: Build desk apps
+    needs: changes
+    if: >-
+      needs.changes.outputs.rust == 'true'
+      || needs.changes.outputs.frontend == 'true'
+      || needs.changes.outputs.docker == 'true'
+      || needs.changes.outputs.dual_transport_e2e == 'true'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Restore desk app Docker dependency caches
+        id: desk_deps_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/sb-docker-cargo-registry
+            ${{ runner.temp }}/sb-docker-cargo-git
+            ${{ runner.temp }}/sb-docker-npm
+          key: desk-deps-${{ hashFiles('crates/sbm_ffi/rust-toolchain.toml', 'monitor/apps/*/Cargo.lock', 'monitor/frontend/package-lock.json') }}
+          restore-keys: |
+            desk-deps-${{ hashFiles('crates/sbm_ffi/rust-toolchain.toml') }}-
+            desk-deps-
+      - name: Restore desk app Docker target cache
+        id: desk_target_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sb-docker-desk-target
+          key: desk-target-${{ hashFiles('crates/sbm_ffi/rust-toolchain.toml', 'scripts/plugin-dev.py', 'monitor/apps/*/Cargo.lock') }}
+      - name: Build desk apps (pinned containers)
+        env:
+          SBM_DOCKER_CARGO_CACHE_DIR: ${{ runner.temp }}/sb-docker-cargo-registry
+          SBM_DOCKER_CARGO_GIT_CACHE_DIR: ${{ runner.temp }}/sb-docker-cargo-git
+          SBM_DOCKER_TARGET_CACHE_DIR: ${{ runner.temp }}/sb-docker-desk-target
+          SBM_DOCKER_NPM_CACHE_DIR: ${{ runner.temp }}/sb-docker-npm
+        run: python3 scripts/plugin-dev.py build-desk --docker
+      - name: Save desk app Docker dependency caches
+        if: github.ref == 'refs/heads/main' && steps.desk_deps_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/sb-docker-cargo-registry
+            ${{ runner.temp }}/sb-docker-cargo-git
+            ${{ runner.temp }}/sb-docker-npm
+          key: desk-deps-${{ hashFiles('crates/sbm_ffi/rust-toolchain.toml', 'monitor/apps/*/Cargo.lock', 'monitor/frontend/package-lock.json') }}
+      - name: Save desk app Docker target cache
+        if: github.ref == 'refs/heads/main' && steps.desk_target_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sb-docker-desk-target
+          key: desk-target-${{ hashFiles('crates/sbm_ffi/rust-toolchain.toml', 'scripts/plugin-dev.py', 'monitor/apps/*/Cargo.lock') }}
+      - name: Upload desk apps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: monitor-desk-apps
+          path: store/desk/*.fsba
+          if-no-files-found: error
+          retention-days: 3
+
   # Four runners side by side: the workspace's tests, the two Rust workspaces
   # of the submodules (fl_lib's `fl_theme`, which the agent depends on by
   # path, and fl_pi_llm's host, which the agent runs pi through; neither is
@@ -317,7 +384,7 @@ jobs:
   # for Windows. One runner did all of the Linux part in a row in ~10 min.
   rustTests:
     name: Rust ${{ matrix.part }}
-    needs: changes
+    needs: [changes, deskApps]
     if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
@@ -327,10 +394,14 @@ jobs:
             os: ubuntu-latest
             # The probe `tests/apps_api.rs` builds, a workspace of its own:
             # unlisted, its dependencies were cleaned out of the cache and
-            # built again each run (2m 40s on Windows).
+            # built again each run (2m 40s on Windows). The standalone plugins
+            # and desk apps share one target dir (`STANDALONE_TARGET`);
+            # `plugins/cron` registers it for caching while `key` hashes every
+            # `plugins/*/Cargo.lock` and `monitor/apps/*/Cargo.lock`.
             workspaces: |
               .
               monitor/tests/apps/probe -> ../../../../target/app-guests
+              plugins/cron -> ../../target/standalone
           - part: package tests
             os: ubuntu-latest
             workspaces: |
@@ -341,6 +412,7 @@ jobs:
             workspaces: |
               .
               packages/fl_lib/rust
+              plugins/cron -> ../../target/standalone
           - part: tests (Windows)
             os: windows-latest
             workspaces: |
@@ -353,6 +425,9 @@ jobs:
       # of what the linker writes, and linking the test binaries — over forty
       # for the monitor alone — was most of this job on Windows.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # Shared by every standalone `plugins/*` and `monitor/apps/*` crate so
+      # their common dependencies build once.
+      STANDALONE_TARGET: ${{ github.workspace }}/target/standalone
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -412,9 +487,10 @@ jobs:
         uses: ./.github/actions/setup-rust-pinned
 
       # Desk app backends are components: `tests/apps_api.rs` builds its
-      # guest (`monitor/tests/apps/probe`) for this target.
+      # guest (`monitor/tests/apps/probe`) for this target, and clippy lints
+      # the plugins' `wasm_entry` modules, which only exist there.
       - name: Add the wasm32-wasip2 target
-        if: (matrix.part == 'tests' || matrix.part == 'tests (Windows)') && steps.plan.outputs.skip != 'true'
+        if: matrix.part != 'package tests' && steps.plan.outputs.skip != 'true'
         shell: bash
         run: rustup target add wasm32-wasip2
 
@@ -427,9 +503,61 @@ jobs:
       - if: steps.plan.outputs.skip != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.part }}
+          key: ${{ matrix.part }}${{ (matrix.part == 'tests' || matrix.part == 'clippy') && format('-standalone-{0}', hashFiles('plugins/*/Cargo.lock', 'monitor/apps/*/Cargo.lock')) || '' }}
           workspaces: ${{ matrix.workspaces }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Download desk apps
+        if: matrix.part != 'package tests' && steps.plan.outputs.skip != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
+
+      # Bundled `.fsba` packages are not committed; build and verify their
+      # committed `plugins/*/SIGNATURE` files in the pinned Linux container
+      # before Rust tests (`hot_reload_e2e`, `background_api`) read them.
+      - name: Restore bundled plugin Docker dependency caches
+        id: bundled_deps_cache
+        if: matrix.part == 'tests' && steps.plan.outputs.skip != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/sb-docker-cargo-registry
+            ${{ runner.temp }}/sb-docker-cargo-git
+          key: bundled-deps-${{ hashFiles('crates/sbm_ffi/rust-toolchain.toml', 'plugins/*/Cargo.lock') }}
+          restore-keys: |
+            bundled-deps-${{ hashFiles('crates/sbm_ffi/rust-toolchain.toml') }}-
+            bundled-deps-
+      - name: Restore bundled plugin Docker target cache
+        id: bundled_target_cache
+        if: matrix.part == 'tests' && steps.plan.outputs.skip != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sb-docker-plugins-target
+          key: bundled-target-${{ hashFiles('crates/sbm_ffi/rust-toolchain.toml', 'scripts/plugin-dev.py', 'plugins/*/Cargo.lock') }}
+      - name: Build bundled plugins (pinned container)
+        if: matrix.part == 'tests' && steps.plan.outputs.skip != 'true'
+        shell: bash
+        env:
+          SBM_DOCKER_CARGO_CACHE_DIR: ${{ runner.temp }}/sb-docker-cargo-registry
+          SBM_DOCKER_CARGO_GIT_CACHE_DIR: ${{ runner.temp }}/sb-docker-cargo-git
+          SBM_DOCKER_TARGET_CACHE_DIR: ${{ runner.temp }}/sb-docker-plugins-target
+        run: python3 scripts/plugin-dev.py build-bundled --docker
+      - name: Save bundled plugin Docker dependency caches
+        if: github.ref == 'refs/heads/main' && matrix.part == 'tests' && steps.plan.outputs.skip != 'true' && steps.bundled_deps_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/sb-docker-cargo-registry
+            ${{ runner.temp }}/sb-docker-cargo-git
+          key: bundled-deps-${{ hashFiles('crates/sbm_ffi/rust-toolchain.toml', 'plugins/*/Cargo.lock') }}
+      - name: Save bundled plugin Docker target cache
+        if: github.ref == 'refs/heads/main' && matrix.part == 'tests' && steps.plan.outputs.skip != 'true' && steps.bundled_target_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sb-docker-plugins-target
+          key: bundled-target-${{ hashFiles('crates/sbm_ffi/rust-toolchain.toml', 'scripts/plugin-dev.py', 'plugins/*/Cargo.lock') }}
 
       # cargo test runs the test binaries one after another; nextest runs
       # them side by side (`.config/nextest.toml` for what must not be). It
@@ -450,6 +578,13 @@ jobs:
           cargo nextest run --workspace -E "$FILTER" --no-fail-fast
           if [[ "$DOC" == true ]]; then cargo test --workspace --doc --no-fail-fast; fi
 
+      - name: Test standalone plugins
+        if: matrix.part == 'tests' && steps.plan.outputs.skip != 'true'
+        run: |
+          for manifest in plugins/*/Cargo.toml; do
+            cargo test --locked --manifest-path "$manifest" --target-dir "$STANDALONE_TARGET" --no-fail-fast
+          done
+
       - name: Test fl_lib's Rust
         if: matrix.part == 'package tests' && steps.plan.outputs.skip != 'true'
         run: |
@@ -464,17 +599,31 @@ jobs:
 
       - name: Test Windows-specific crates
         if: matrix.part == 'tests (Windows)' && steps.plan.outputs.skip != 'true'
-        run: cargo test -p sbm_parser -p sbm_native -p sbm_fs -p server_box_monitor --no-fail-fast
+        run: |
+          cargo test -p sbm_parser -p sbm_native -p sbm_fs --no-fail-fast
+          # Windows runners skip `build-bundled --docker`, so skip integration
+          # tests that expect `assets/plugins/*.fsba` (covered on Linux).
+          cargo test -p server_box_monitor --lib --bins --no-fail-fast
+
+      - name: Verify WIT copies stay in sync
+        if: matrix.part == 'clippy'
+        run: |
+          diff -u crates/sbm_app_runtime/wit/app.wit monitor/wit/app.wit
+          diff -u crates/sbm_app_runtime/wit-monitor/monitor.wit monitor/wit-monitor/monitor.wit
 
       - name: Clippy
         if: matrix.part == 'clippy'
         run: |
           cargo clippy --workspace --all-targets --all-features -- -D warnings
           cargo clippy --manifest-path packages/fl_lib/rust/Cargo.toml --workspace --all-targets -- -D warnings
+          for manifest in plugins/*/Cargo.toml monitor/apps/*/Cargo.toml; do
+            cargo clippy --locked --manifest-path "$manifest" --target-dir "$STANDALONE_TARGET" --all-targets -- -D warnings
+            cargo clippy --locked --manifest-path "$manifest" --target-dir "$STANDALONE_TARGET" --target wasm32-wasip2 -- -D warnings
+          done
 
   stacksDocker:
     name: Monitor Docker stack e2e
-    needs: changes
+    needs: [changes, deskApps]
     if: needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -493,12 +642,18 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Download desk apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
+
       - name: Test web apps with Docker
         run: SBM_E2E_DOCKER=1 cargo test -p server_box_monitor --test stacks_docker -- --ignored --nocapture
 
   dualTransportE2e:
     name: Dual-transport failover e2e
-    needs: changes
+    needs: [changes, deskApps]
     if: needs.changes.outputs.dual_transport_e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -541,6 +696,12 @@ jobs:
       - uses: ./.github/actions/build-hook-cache
         with:
           step: restore
+
+      - name: Download desk apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
 
       - name: Build monitor agent for dual-transport e2e
         env:
@@ -1113,6 +1274,39 @@ jobs:
       - uses: ./.github/actions/build-hook-cache
         with:
           step: restore
+
+      # `test/unit/plugin/plugin_real_ffi_e2e_test.dart` runs the guest demo
+      # component for wasm32-wasip2; keep RUSTUP_TOOLCHAIN scoped to the build
+      # step so native_toolchain_rust hooks (e.g. rage) still resolve their own
+      # rust-toolchain.toml during `flutter test`.
+      - name: Install pinned Rust for plugin E2E guest demo
+        id: plugin_rust
+        if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
+        shell: bash
+        run: |
+          v="$(tr -d '\r' < crates/sbm_ffi/rust-toolchain.toml | sed -n -E 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p')"
+          test -n "$v" || { echo "no channel in crates/sbm_ffi/rust-toolchain.toml" >&2; exit 1; }
+          rustup toolchain install "$v" --profile minimal --target wasm32-wasip2 --no-self-update
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        env:
+          RUSTUP_TOOLCHAIN: ${{ steps.plugin_rust.outputs.version }}
+        with:
+          key: plugin-e2e-guest-${{ steps.plugin_rust.outputs.version }}
+          workspaces: monitor/examples/plugin-native-demo -> ../../../target/app-guests
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build plugin E2E guest demo for wasm32-wasip2
+        if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
+        shell: bash
+        env:
+          RUSTUP_TOOLCHAIN: ${{ steps.plugin_rust.outputs.version }}
+        run: |
+          cargo build --release --locked --target wasm32-wasip2 \
+            --manifest-path monitor/examples/plugin-native-demo/Cargo.toml \
+            --target-dir target/app-guests
 
       # Through the environment: the paths are the pull request's.
       - name: Run tests

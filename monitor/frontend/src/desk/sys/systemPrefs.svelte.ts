@@ -47,7 +47,11 @@ function load(): SystemPrefsValue {
       textSize: pick(raw.textSize, ['s', 'm', 'l'] as const, DEFAULTS.textSize),
       reduceMotion: raw.reduceMotion === true,
       banners: raw.banners !== false,
-      openOnStart: pick(raw.openOnStart, ['serverbox.status', 'serverbox.process', 'serverbox.files', 'none'] as const, DEFAULTS.openOnStart),
+      openOnStart: pick(
+        raw.openOnStart,
+        ['serverbox.status', 'serverbox.process', 'serverbox.files', 'none'] as const,
+        DEFAULTS.openOnStart,
+      ),
       restoreWindows: raw.restoreWindows !== false,
     }
   } catch {

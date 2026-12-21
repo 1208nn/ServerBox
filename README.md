@@ -204,9 +204,9 @@ Download packages only from sources you trust. CI-built GitHub Release artifacts
 - A full terminal with virtual keys on phones, customizable title bar, **Mosh** transport, tmux integration (including control mode on SSH & Monitor and pane zoom), [program status](https://serverbox.lollipopkit.com/docs/advanced/program-status/) indicators and notifications (`OSC 7501`, `OSC 9;4`, `OSC 133`), terminal color and light/dark scheme reporting (`OSC 4/10/11/12`, `CSI ? 996 n`, `DEC Mode 2031`), built-in and custom [terminal palettes](https://serverbox.lollipopkit.com/docs/advanced/terminal-palettes/) (with Palette Studio and JSON import/export), plus a [workspace](https://serverbox.lollipopkit.com/docs/advanced/workspace/) with split panes that can send input to several terminals at once.
 - Browse, upload, download and edit files over SFTP, SCP or the Monitor file API, with built-in previews (Markdown, images, SVGs, archives, structured data), a chunked viewer for large text and binary/hex files, and a fast editor with incremental syntax highlighting.
 - [RDP and VNC](https://serverbox.lollipopkit.com/docs/advanced/remote-desktop/), to the server itself or to a desktop it can reach.
-- Docker and Podman, processes, systemd services, users and groups, firewall rules (`ufw`, `firewalld`), storage management (disks, RAID, ZFS), network shares (SMB, NFS), scheduled tasks, power actions, port forwards and snippets.
+- Docker and Podman, power actions, port forwards and snippets.
 - Virtual machines and containers on libvirt and Proxmox VE (snapshots, hardware, backups, VNC and serial consoles), and a server's hardware over Redfish ([BMC](https://serverbox.lollipopkit.com/docs/advanced/bmc/): sensors, power, logs, drives, boot order and virtual media).
-- Benchmarks (YABS) and `iperf`.
+- **Unified Plugin System (`.fsba`):** cross-platform WebAssembly Component Model plugins running natively in both the App (including iOS via Wasmtime Pulley64) and Monitor — ships with 12 built-in plugins (processes, systemd services, users and groups, firewall rules, storage, sensors, GPU, battery, network shares, cron tasks, `iperf`, YABS benchmarks) whose cards blend directly into server detail views, with explicit permission approval, per-plugin placement controls, searchable/sortable quick picker, and live dev hot reload ([Plugins](https://serverbox.lollipopkit.com/docs/advanced/plugins/)).
 - **Monitor web panel:** a desktop-style web UI served by the Monitor with built-in server tools, Docker Compose [Monitor Apps](https://serverbox.lollipopkit.com/docs/advanced/monitor-apps/), sandboxed third-party [Desk Apps](https://serverbox.lollipopkit.com/docs/advanced/monitor-desk-apps/) (`.fsba`), encrypted [Monitor settings backup](https://serverbox.lollipopkit.com/docs/advanced/monitor-backup/) and [Monitor Agent Mode](https://serverbox.lollipopkit.com/docs/advanced/monitor-agent-mode/).
 
 **AI & Automation**
@@ -224,7 +224,7 @@ Download packages only from sources you trust. CI-built GitHub Release artifacts
 ## Help
 
 - [ServerBox Monitor](https://github.com/lollipopkit/ServerBox/tree/main/monitor) is a component you install on your servers. It is required for features that need to work while the app is closed — **push notifications**, **widgets**, and the **watch app**. It also offers another way to add a server: the app can connect to it over HTTP instead of SSH, which suits hosts whose SSH port you prefer not to expose, and gives charts historical data from before the app's first connection. Monitor also serves its own web panel.
-- **Agent skills:** This repository includes four skills for AI agents. Add them with
+- **Agent skills:** This repository includes five skills for AI agents. Add them with
 
   ```sh
   npx skills add lollipopkit/ServerBox
@@ -232,6 +232,7 @@ Download packages only from sources you trust. CI-built GitHub Release artifacts
 
   - [`serverbox-help`](.claude/skills/serverbox-help): using the app and deploying and configuring the Monitor — adding servers, why a feature is missing for a server, permissions, alerts, widgets, backups. The app's own Agent ships with it.
   - [`serverbox-onboarding`](.claude/skills/serverbox-onboarding): working on the code — setting up the Flutter + Rust + Node environment, building and testing, and how the project works.
+  - [`serverbox-plugin`](.claude/skills/serverbox-plugin): building, testing, hot-reloading, and packaging a WebAssembly plugin (`.fsba`) with `sbm:app@0.1.0` / `sbm:monitor@0.1.0` and `sbm_plugin_sdk`.
   - [`serverbox-theme`](.claude/skills/serverbox-theme): making a theme package (`.fsbt`), validating it and publishing it to the theme store.
   - [`serverbox-webapp`](.claude/skills/serverbox-webapp): packaging a self-hosted web service as a Docker Compose Monitor web app (`store/apps/`) and validating it for the catalog.
 
