@@ -7088,6 +7088,74 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get shareUnsafe => '该分享包含本地命令或本机路由，出于安全原因已拒绝导入。';
+
+  @override
+  String workspaceSyncBarPartial(int ready, int total) {
+    return '同步输入：$ready/$total 个终端已就绪';
+  }
+
+  @override
+  String get workspaceSyncWakeTitle => '唤醒未连接终端？';
+
+  @override
+  String workspaceSyncWakeSummary(int ready, int total, int notReady) {
+    return '共 $total 个终端：$ready 个已连接，$notReady 个未连接';
+  }
+
+  @override
+  String workspaceSyncWakeAll(int count) {
+    return '全部唤醒并同步 ($count)';
+  }
+
+  @override
+  String workspaceSyncReadyOnly(int count) {
+    return '仅同步已连接 ($count)';
+  }
+
+  @override
+  String workspaceSyncWakeMore(int count) {
+    return '唤醒 $count 个';
+  }
+
+  @override
+  String get workspaceSyncStatusTitle => '同步终端状态';
+
+  @override
+  String get workspaceSyncStateReady => '已同步';
+
+  @override
+  String get workspaceSyncStateUnopened => '未打开';
+
+  @override
+  String get snippetBatchSelect => '多选批量执行';
+
+  @override
+  String snippetBatchRunServers(int count) {
+    return '选服务器运行 ($count)';
+  }
+
+  @override
+  String snippetBatchConfirmTitle(int snippets, int servers) {
+    return '$snippets 条脚本 × $servers 台服务器';
+  }
+
+  @override
+  String get snippetBatchOrder => '执行顺序';
+
+  @override
+  String get snippetBatchStopOnError => '单条出错时停止该机后续脚本';
+
+  @override
+  String get snippetBatchRetryFailed => '重试失败';
+
+  @override
+  String get snippetBatchQueued => '排队中';
+
+  @override
+  String get snippetBatchSkipped => '已跳过';
+
+  @override
+  String get snippetBatchSent => '已发送';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -14179,4 +14247,72 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get shareUnsafe => '此分享包含本機命令或本機路由，基於安全原因已拒絕匯入。';
+
+  @override
+  String workspaceSyncBarPartial(int ready, int total) {
+    return '同步輸入：$ready/$total 個終端機已就緒';
+  }
+
+  @override
+  String get workspaceSyncWakeTitle => '喚醒未連線終端機？';
+
+  @override
+  String workspaceSyncWakeSummary(int ready, int total, int notReady) {
+    return '共 $total 個終端機：$ready 個已連線，$notReady 個未連線';
+  }
+
+  @override
+  String workspaceSyncWakeAll(int count) {
+    return '全部喚醒並同步 ($count)';
+  }
+
+  @override
+  String workspaceSyncReadyOnly(int count) {
+    return '僅同步已連線 ($count)';
+  }
+
+  @override
+  String workspaceSyncWakeMore(int count) {
+    return '喚醒 $count 個';
+  }
+
+  @override
+  String get workspaceSyncStatusTitle => '同步終端機狀態';
+
+  @override
+  String get workspaceSyncStateReady => '已同步';
+
+  @override
+  String get workspaceSyncStateUnopened => '未開啟';
+
+  @override
+  String get snippetBatchSelect => '多選批次執行';
+
+  @override
+  String snippetBatchRunServers(int count) {
+    return '選伺服器執行 ($count)';
+  }
+
+  @override
+  String snippetBatchConfirmTitle(int snippets, int servers) {
+    return '$snippets 個指令 × $servers 台伺服器';
+  }
+
+  @override
+  String get snippetBatchOrder => '執行順序';
+
+  @override
+  String get snippetBatchStopOnError => '單一指令失敗時停止該機後續指令';
+
+  @override
+  String get snippetBatchRetryFailed => '重試失敗';
+
+  @override
+  String get snippetBatchQueued => '排隊中';
+
+  @override
+  String get snippetBatchSkipped => '已略過';
+
+  @override
+  String get snippetBatchSent => '已傳送';
 }

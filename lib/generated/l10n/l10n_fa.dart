@@ -7528,4 +7528,72 @@ class AppLocalizationsFa extends AppLocalizations {
   @override
   String get shareUnsafe =>
       'این اشتراک‌گذاری شامل فرمان محلی یا مسیر دستگاه محلی است و به دلایل امنیتی قابل وارد کردن نیست.';
+
+  @override
+  String workspaceSyncBarPartial(int ready, int total) {
+    return 'همگام‌سازی ورودی: $ready از $total ترمینال آماده است';
+  }
+
+  @override
+  String get workspaceSyncWakeTitle => 'ترمینال‌های متصل‌نشده بیدار شوند؟';
+
+  @override
+  String workspaceSyncWakeSummary(int ready, int total, int notReady) {
+    return '$total ترمینال: $ready متصل، $notReady متصل‌نشده';
+  }
+
+  @override
+  String workspaceSyncWakeAll(int count) {
+    return 'بیدار کردن همه و همگام‌سازی ($count)';
+  }
+
+  @override
+  String workspaceSyncReadyOnly(int count) {
+    return 'فقط همگام‌سازی متصل‌ها ($count)';
+  }
+
+  @override
+  String workspaceSyncWakeMore(int count) {
+    return 'بیدار کردن $count';
+  }
+
+  @override
+  String get workspaceSyncStatusTitle => 'وضعیت ترمینال‌های همگام';
+
+  @override
+  String get workspaceSyncStateReady => 'همگام';
+
+  @override
+  String get workspaceSyncStateUnopened => 'باز نشده';
+
+  @override
+  String get snippetBatchSelect => 'اجرای دسته‌ای';
+
+  @override
+  String snippetBatchRunServers(int count) {
+    return 'انتخاب سرورها ($count)';
+  }
+
+  @override
+  String snippetBatchConfirmTitle(int snippets, int servers) {
+    return '$snippets قطعه کد × $servers سرور';
+  }
+
+  @override
+  String get snippetBatchOrder => 'ترتیب اجرا';
+
+  @override
+  String get snippetBatchStopOnError => 'توقف اسکریپت‌های بعدی در صورت خطا';
+
+  @override
+  String get snippetBatchRetryFailed => 'تلاش مجدد ناموفق‌ها';
+
+  @override
+  String get snippetBatchQueued => 'در صف';
+
+  @override
+  String get snippetBatchSkipped => 'رد شد';
+
+  @override
+  String get snippetBatchSent => 'ارسال شد';
 }

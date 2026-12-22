@@ -7615,4 +7615,74 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get shareUnsafe =>
       'Ce partage contient une commande locale ou une route locale et ne peut pas être importé pour des raisons de sécurité.';
+
+  @override
+  String workspaceSyncBarPartial(int ready, int total) {
+    return 'Saisie synchronisée : $ready/$total terminaux prêts';
+  }
+
+  @override
+  String get workspaceSyncWakeTitle =>
+      'Réveiller les terminaux non connectés ?';
+
+  @override
+  String workspaceSyncWakeSummary(int ready, int total, int notReady) {
+    return '$total terminaux : $ready connectés, $notReady non connectés';
+  }
+
+  @override
+  String workspaceSyncWakeAll(int count) {
+    return 'Tout réveiller et synchroniser ($count)';
+  }
+
+  @override
+  String workspaceSyncReadyOnly(int count) {
+    return 'Synchroniser uniquement les connectés ($count)';
+  }
+
+  @override
+  String workspaceSyncWakeMore(int count) {
+    return 'Réveiller $count';
+  }
+
+  @override
+  String get workspaceSyncStatusTitle => 'Terminaux synchronisés';
+
+  @override
+  String get workspaceSyncStateReady => 'Synchronisé';
+
+  @override
+  String get workspaceSyncStateUnopened => 'Non ouvert';
+
+  @override
+  String get snippetBatchSelect => 'Exécution par lot';
+
+  @override
+  String snippetBatchRunServers(int count) {
+    return 'Choisir les serveurs ($count)';
+  }
+
+  @override
+  String snippetBatchConfirmTitle(int snippets, int servers) {
+    return '$snippets extraits × $servers serveurs';
+  }
+
+  @override
+  String get snippetBatchOrder => 'Ordre d\'exécution';
+
+  @override
+  String get snippetBatchStopOnError =>
+      'Arrêter les scripts suivants en cas d\'erreur';
+
+  @override
+  String get snippetBatchRetryFailed => 'Réessayer les échecs';
+
+  @override
+  String get snippetBatchQueued => 'En attente';
+
+  @override
+  String get snippetBatchSkipped => 'Ignoré';
+
+  @override
+  String get snippetBatchSent => 'Envoyé';
 }

@@ -7589,4 +7589,73 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get shareUnsafe =>
       'Questa condivisione contiene un comando locale o una rotta locale e non può essere importata per motivi di sicurezza.';
+
+  @override
+  String workspaceSyncBarPartial(int ready, int total) {
+    return 'Input sincronizzato: $ready/$total terminali pronti';
+  }
+
+  @override
+  String get workspaceSyncWakeTitle => 'Risvegliare i terminali non connessi?';
+
+  @override
+  String workspaceSyncWakeSummary(int ready, int total, int notReady) {
+    return '$total terminali: $ready connessi, $notReady non connessi';
+  }
+
+  @override
+  String workspaceSyncWakeAll(int count) {
+    return 'Risveglia tutti e sincronizza ($count)';
+  }
+
+  @override
+  String workspaceSyncReadyOnly(int count) {
+    return 'Sincronizza solo connessi ($count)';
+  }
+
+  @override
+  String workspaceSyncWakeMore(int count) {
+    return 'Risveglia $count';
+  }
+
+  @override
+  String get workspaceSyncStatusTitle => 'Terminali sincronizzati';
+
+  @override
+  String get workspaceSyncStateReady => 'Sincronizzato';
+
+  @override
+  String get workspaceSyncStateUnopened => 'Non aperto';
+
+  @override
+  String get snippetBatchSelect => 'Esecuzione in batch';
+
+  @override
+  String snippetBatchRunServers(int count) {
+    return 'Scegli server ($count)';
+  }
+
+  @override
+  String snippetBatchConfirmTitle(int snippets, int servers) {
+    return '$snippets snippet × $servers server';
+  }
+
+  @override
+  String get snippetBatchOrder => 'Ordine di esecuzione';
+
+  @override
+  String get snippetBatchStopOnError =>
+      'Ferma gli script rimanenti in caso di errore';
+
+  @override
+  String get snippetBatchRetryFailed => 'Riprova falliti';
+
+  @override
+  String get snippetBatchQueued => 'In coda';
+
+  @override
+  String get snippetBatchSkipped => 'Saltato';
+
+  @override
+  String get snippetBatchSent => 'Inviato';
 }

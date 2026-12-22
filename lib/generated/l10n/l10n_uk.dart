@@ -7546,4 +7546,88 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get shareUnsafe =>
       'Цей спільний ресурс містить локальну команду або маршрут локального пристрою і не може бути імпортований з міркувань безпеки.';
+
+  @override
+  String workspaceSyncBarPartial(int ready, int total) {
+    return 'Синхронне введення: готово $ready/$total терміналів';
+  }
+
+  @override
+  String get workspaceSyncWakeTitle => 'Підключити неактивні термінали?';
+
+  @override
+  String workspaceSyncWakeSummary(int ready, int total, int notReady) {
+    return 'Усього $total терміналів: підключено $ready, не підключено $notReady';
+  }
+
+  @override
+  String workspaceSyncWakeAll(int count) {
+    return 'Підключити всі та синхронізувати ($count)';
+  }
+
+  @override
+  String workspaceSyncReadyOnly(int count) {
+    return 'Лише підключені ($count)';
+  }
+
+  @override
+  String workspaceSyncWakeMore(int count) {
+    return 'Підключити $count';
+  }
+
+  @override
+  String get workspaceSyncStatusTitle => 'Синхронізовані термінали';
+
+  @override
+  String get workspaceSyncStateReady => 'Синхронізовано';
+
+  @override
+  String get workspaceSyncStateUnopened => 'Не відкрито';
+
+  @override
+  String get snippetBatchSelect => 'Пакетний запуск';
+
+  @override
+  String snippetBatchRunServers(int count) {
+    return 'Обрати сервери ($count)';
+  }
+
+  @override
+  String snippetBatchConfirmTitle(int snippets, int servers) {
+    String _temp0 = intl.Intl.pluralLogic(
+      snippets,
+      locale: localeName,
+      other: '$snippets сніпетів',
+      many: '$snippets сніпетів',
+      few: '$snippets сніпети',
+      one: '$snippets сніпет',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      servers,
+      locale: localeName,
+      other: '$servers серверів',
+      many: '$servers серверів',
+      few: '$servers сервери',
+      one: '$servers сервер',
+    );
+    return '$_temp0 × $_temp1';
+  }
+
+  @override
+  String get snippetBatchOrder => 'Порядок виконання';
+
+  @override
+  String get snippetBatchStopOnError => 'Зупинити решту скриптів при помилці';
+
+  @override
+  String get snippetBatchRetryFailed => 'Повторити невдалі';
+
+  @override
+  String get snippetBatchQueued => 'У черзі';
+
+  @override
+  String get snippetBatchSkipped => 'Пропущено';
+
+  @override
+  String get snippetBatchSent => 'Надіслано';
 }
