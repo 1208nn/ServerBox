@@ -4,11 +4,13 @@
 //! - `GET /api-tokens`: lists every token (without its secret).
 //! - `POST /api-tokens`: mints a token after re-entering the account password;
 //!   defaults to all scopes and `allow_all` commands.
-//! - `PUT /api-tokens/{id}`: updates a token's name, scopes and command rules.
+//! - `PUT /api-tokens/{id}`: updates a token's name, scopes and command rules,
+//!   after re-entering the account password.
 //! - `DELETE /api-tokens/{id}`: revokes a token.
 //! - `GET /api-tokens/policy`: reads the global MCP policy and any `config.toml`
 //!   ceiling.
-//! - `PUT /api-tokens/policy`: updates the global MCP policy.
+//! - `PUT /api-tokens/policy`: updates the global MCP policy, after re-entering
+//!   the account password.
 
 use std::sync::Arc;
 
@@ -47,6 +49,9 @@ pub struct UpdateRequest {
     pub scopes: Vec<String>,
     #[serde(default)]
     pub commands: CommandPolicy,
+    /// The account's password again — a session alone does not get to widen
+    /// what a token may reach.
+    pub current_password: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +59,9 @@ pub struct PolicyRequest {
     pub scopes: Vec<String>,
     #[serde(default)]
     pub commands: CommandPolicy,
+    /// The account's password again — the global policy is the outer ceiling
+    /// every token lives under.
+    pub current_password: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -157,7 +165,7 @@ pub async fn create(
     let expires_at = (chrono::Utc::now() + chrono::Duration::days(days as i64))
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
-    let Some(id) = api_tokens::create_for_password_version(
+    let Some(row) = api_tokens::create_for_password_version(
         &state.db,
         since,
         name,
@@ -168,13 +176,6 @@ pub async fn create(
     )
     .await?
     else {
-        return Ok(authz::error(
-            StatusCode::FORBIDDEN,
-            "reauth",
-            "password changed; sign in again",
-        ));
-    };
-    let Some(row) = api_tokens::get(&state.db, id).await? else {
         return Ok(authz::error(
             StatusCode::FORBIDDEN,
             "reauth",
@@ -204,16 +205,30 @@ pub async fn update(
     body: web::types::Json<UpdateRequest>,
 ) -> Result<HttpResponse> {
     require!(authz::acting_caller(&req, &state).await);
+    let since = require!(admin::reauth_since(&req, &state, body.current_password.as_deref()).await);
     let id = path.into_inner().0;
     let name = check_name(&body.name)?;
     let scopes = parse_checked_scopes(&body.scopes, false)?;
     body.commands.validate().map_err(MonitorError::Parse)?;
-    let updated = api_tokens::update(&state.db, id, name, &scopes, &body.commands).await?;
-    if !updated {
-        return Ok(error(StatusCode::NOT_FOUND, "not_found"));
-    }
-    let Some(row) = api_tokens::get(&state.db, id).await? else {
-        return Ok(error(StatusCode::NOT_FOUND, "not_found"));
+    let row = match api_tokens::update_for_password_version(
+        &state.db,
+        since,
+        id,
+        name,
+        &scopes,
+        &body.commands,
+    )
+    .await?
+    {
+        api_tokens::TokenUpdate::Updated(row) => *row,
+        api_tokens::TokenUpdate::NotFound => return Ok(error(StatusCode::NOT_FOUND, "not_found")),
+        api_tokens::TokenUpdate::StalePassword => {
+            return Ok(authz::error(
+                StatusCode::FORBIDDEN,
+                "reauth",
+                "password changed; sign in again",
+            ));
+        }
     };
     admin::audit(
         &req,
@@ -279,13 +294,20 @@ pub async fn put_policy(
 ) -> Result<HttpResponse> {
     require!(authz::acting_caller(&req, &state).await);
     let body = body.into_inner();
+    let since = require!(admin::reauth_since(&req, &state, body.current_password.as_deref()).await);
     let scopes = parse_checked_scopes(&body.scopes, true)?;
     body.commands.validate().map_err(MonitorError::Parse)?;
     let policy = McpPolicy {
         scopes: scopes.clone(),
         commands: body.commands,
     };
-    api_tokens::store_policy(&state.db, &policy).await?;
+    if !api_tokens::store_policy_for_password_version(&state.db, since, &policy).await? {
+        return Ok(authz::error(
+            StatusCode::FORBIDDEN,
+            "reauth",
+            "password changed; sign in again",
+        ));
+    }
     admin::audit(
         &req,
         &state,

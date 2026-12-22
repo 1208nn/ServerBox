@@ -47,4 +47,38 @@ describe('ReauthDialog', () => {
     expect(field().value).toBe('second')
     expect(screen.getByRole('button', { name: ll.confirm() })).toBeEnabled()
   })
+
+  it('wipes password and ignores stale errors when closed externally', async () => {
+    const onclose = vi.fn()
+    let fail!: (e: Error) => void
+    const onconfirm = vi.fn(() => new Promise<void>((_, r) => (fail = r)))
+    const { rerender } = render(ReauthDialog, { open: true, onconfirm, onclose })
+    await fireEvent.input(field(), { target: { value: 'hunter2' } })
+    await fireEvent.click(screen.getByRole('button', { name: ll.confirm() }))
+
+    // Parent closes the dialog (e.g. server switch) before the request rejects.
+    await rerender({ open: false, onconfirm, onclose })
+    fail(new Error('stale failure'))
+    await new Promise((r) => setTimeout(r, 0))
+
+    await rerender({ open: true, onconfirm, onclose })
+    expect(field().value).toBe('')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('invalidates a pending submission on external close before reopening', async () => {
+    const onclose = vi.fn()
+    let finish!: () => void
+    const onconfirm = vi.fn(() => new Promise<void>((r) => (finish = r)))
+    const { rerender } = render(ReauthDialog, { open: true, onconfirm, onclose })
+    await fireEvent.input(field(), { target: { value: 'hunter2' } })
+    await fireEvent.click(screen.getByRole('button', { name: ll.confirm() }))
+
+    // External close bumps generation immediately, so resolving while closed
+    // must not invoke onclose.
+    await rerender({ open: false, onconfirm, onclose })
+    finish()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(onclose).not.toHaveBeenCalled()
+  })
 })

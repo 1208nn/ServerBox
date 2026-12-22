@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:server_box/core/chan.dart';
 import 'package:server_box/core/service/tombstone.dart';
+import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// Reads why the process died last time, from the system.
@@ -84,19 +85,33 @@ final class NativeExitReport {
   /// and reported within one launch is read straight back from here.
   ({Object error, StackTrace? trace})? _pending;
 
+  /// In-flight persistence write from [_holdCrash], awaited by [discardPending]
+  /// so a rapid collect -> discard cannot leave a stale value behind.
+  Future<void>? _pendingWrite;
+
+  /// True while [discardPending] is clearing storage, preventing a concurrent
+  /// [reportPending] call from reading the record being discarded.
+  var _discarding = false;
+
   /// The trace is deliberately not kept here. A decoded tombstone runs to tens
   /// of kilobytes and `SharedPreferences` is the wrong place for it; the run
   /// that produced it already wrote it to the log file, which is what a manual
-  /// report quotes. What survives is the fact and the reason — enough to know
-  /// a native crash happened at all, which is what was missing.
+  /// report quotes. What survives is the fact, the reason and the build that
+  /// held it — so a later launch cannot file it under a release it did not
+  /// come from.
   void _holdCrash(String reason, Object? status, String? trace) {
+    _discarding = false;
     _pending = (
       error: NativeExitError(reason, status: status),
       trace: trace == null || trace.isEmpty ? null : StackTrace.fromString(trace),
     );
-    unawaited(
-      PrefStore.shared.set(_pendingKey, '$reason\u0000${status ?? ''}'),
-    );
+    final payload = '$reason\u0000${status ?? ''}\u0000${BuildData.build}';
+    late final Future<void> write;
+    write = PrefStore.shared.set(_pendingKey, payload).then<void>((_) {}).whenComplete(() {
+      if (identical(_pendingWrite, write)) _pendingWrite = null;
+    });
+    _pendingWrite = write;
+    unawaited(write);
   }
 
   /// The previous run's native stack or ANR trace, when the platform had one.
@@ -139,6 +154,8 @@ final class NativeExitReport {
   void applyDiagnostics(List<Map<String, Object?>> records) {
     if (records.isEmpty) return;
     var crashed = false;
+    Map<String, String>? crashExit;
+    String? crashTrace;
 
     for (final record in records) {
       final kind = '${record['kind']}';
@@ -147,10 +164,30 @@ final class NativeExitReport {
       // a slow frame a crash.
       if (kind == 'crash') crashed = true;
 
+      final stack = record['callStack'];
+      final trace = stack is String && stack.isNotEmpty ? stack : null;
+
       // Same reason as the Android path: what a report is built from is the
       // previous run's file, and this describes that run without being in it.
       // A crash wins over a hang when both were delivered.
-      if (kind == 'crash' || lastExit == null) {
+      if (kind == 'crash') {
+        // Records are stored oldest first, and each crash ends its process:
+        // the last crash is the latest one, and its signal and stack travel
+        // together.
+        crashExit = {
+          'reason': 'metrickit $kind',
+          if (record['signal'] != null) 'signal': '${record['signal']}',
+          if (record['exceptionType'] != null)
+            'exceptionType': '${record['exceptionType']}',
+          if (record['terminationReason'] != null)
+            'terminationReason': '${record['terminationReason']}',
+          'appVersion': '${record['appVersion'] ?? '-'}',
+        };
+        crashTrace = trace;
+      } else if (lastExit == null) {
+        // Pair [lastExit] and [lastExitTrace] from the same record so a hang's
+        // call stack is never attached to a stackless crash from an earlier
+        // batch.
         lastExit = {
           'reason': 'metrickit $kind',
           if (record['signal'] != null) 'signal': '${record['signal']}',
@@ -160,6 +197,7 @@ final class NativeExitReport {
             'terminationReason': '${record['terminationReason']}',
           'appVersion': '${record['appVersion'] ?? '-'}',
         };
+        lastExitTrace = trace;
       }
 
       Diag.crumb(
@@ -181,25 +219,18 @@ final class NativeExitReport {
         },
       );
 
-      final stack = record['callStack'];
-      if (stack is String && stack.isNotEmpty) {
-        // A crash's stack wins over a hang's when both arrived, matching how
-        // [lastExit] is chosen.
-        if (kind == 'crash' || lastExitTrace == null) lastExitTrace = stack;
-        CrashLog.write('--- metrickit $kind call stack ---\n$stack');
+      if (trace != null) {
+        CrashLog.write('--- metrickit $kind call stack ---\n$trace');
       }
     }
 
     if (crashed) {
       CrashLog.reportPreviousRunCrashed();
-      // `lastExitTrace` rather than a local: the loop above has already picked
-      // the crash's call stack over any hang's, which is the one worth
-      // reporting when both were delivered together.
-      _holdCrash(
-        'metrickit crash',
-        lastExit?['signal'],
-        lastExitTrace,
-      );
+      // The crash's own fields, never a hang's: a hang's stack beside a crash's
+      // record would file one bug's trace under another.
+      lastExit = crashExit;
+      lastExitTrace = crashTrace;
+      _holdCrash('metrickit crash', crashExit?['signal'], crashTrace);
     }
   }
 
@@ -233,6 +264,7 @@ final class NativeExitReport {
         'status': '${info['status'] ?? '-'}',
         'importance': '${info['importance'] ?? '-'}',
       };
+      lastExitTrace = null;
 
       Diag.crumb(
         DiagCategory.lifecycle,
@@ -291,6 +323,7 @@ final class NativeExitReport {
   /// level that does not upload never calls this, so the record stays held and
   /// dies with the process — which is the same thing as not reporting it.
   void reportPending() {
+    if (_discarding) return;
     final pending = _pending ?? _readPersisted();
     if (pending == null) return;
     _pending = null;
@@ -298,11 +331,34 @@ final class NativeExitReport {
     Diag.error(pending.error, pending.trace, 'native exit');
   }
 
+  /// Drops a held crash without reporting it.
+  ///
+  /// Called when nothing may upload (uploads off, or consent not given): a
+  /// record from before that choice is not something a later opt-in reaches
+  /// back for.
+  Future<void> discardPending() async {
+    _pending = null;
+    _discarding = true;
+    try {
+      final pendingWrite = _pendingWrite;
+      if (pendingWrite != null) {
+        await pendingWrite.catchError((_) {});
+      }
+      if (!_discarding) return;
+      if (PrefStore.shared.get<String>(_pendingKey) != null) {
+        await PrefStore.shared.remove(_pendingKey);
+      }
+    } finally {
+      _discarding = false;
+    }
+  }
 
   /// A crash held by a launch that never reached a sink.
   ///
   /// No trace: see [_holdCrash]. The reason alone still answers the question
-  /// nothing else can, which is whether the app died in native code.
+  /// nothing else can, which is whether the app died in native code. A record
+  /// another build left is dropped: reporting it now would file it under this
+  /// release, which did not produce it.
   ({Object error, StackTrace? trace})? _readPersisted() {
     final raw = PrefStore.shared.get<String>(_pendingKey);
     if (raw == null || raw.isEmpty) return null;
@@ -310,12 +366,15 @@ final class NativeExitReport {
     final status = parts.length > 1 && parts[1].isNotEmpty
         ? int.tryParse(parts[1]) ?? parts[1]
         : null;
+    if (parts.length < 3 || parts[2] != '${BuildData.build}') {
+      unawaited(PrefStore.shared.remove(_pendingKey));
+      return null;
+    }
     return (
       error: NativeExitError(parts.first, status: status),
       trace: null,
     );
   }
-
 }
 
 /// A death outside Dart, in the shape a reporting sink understands.

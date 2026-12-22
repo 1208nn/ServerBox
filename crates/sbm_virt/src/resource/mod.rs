@@ -883,6 +883,17 @@ pub fn refusal(issue: Issue) -> Error {
     Error::detail(kind, Detail::Refused { issue })
 }
 
+/// The PVE content kind an upload called `name` goes in as: a container
+/// template for archives PVE accepts as `vztmpl` (`.tar`, `.tar.gz`,
+/// `.tar.xz`, `.tar.zst`, `.tar.bz2`, matching `PVE::Storage::$VZTMPL_EXT_RE_1`),
+/// an ISO for anything else.
+pub fn upload_content(name: &str) -> &'static str {
+    const TEMPLATE_SUFFIXES: [&str; 5] =
+        [".tar", ".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2"];
+    let lower = name.to_ascii_lowercase();
+    if TEMPLATE_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix)) { "vztmpl" } else { "iso" }
+}
+
 /// Why an upload of `name` (`size` bytes) into `pool` cannot start; None
 /// when it can. `volumes` are the pool's.
 pub fn upload_issue(pool: &Pool, name: &str, size: u64, volumes: &[Volume]) -> Option<Issue> {
@@ -894,6 +905,14 @@ pub fn upload_issue(pool: &Pool, name: &str, size: u64, volumes: &[Volume]) -> O
     }
     if volumes.iter().any(|v| v.name == name) {
         return Some(Issue::NameTaken);
+    }
+    // PVE stores each content kind apart: a template has nowhere to go in an
+    // ISO-only pool, and the other way round.
+    if pool.node.is_some()
+        && !pool.content.is_empty()
+        && !pool.content.iter().any(|c| c == upload_content(name))
+    {
+        return Some(Issue::Format);
     }
     if size == 0 {
         return Some(Issue::Size);
