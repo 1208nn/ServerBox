@@ -42,6 +42,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -1051,6 +1052,369 @@ def _check_wasm_no_host_paths(
         raise RuntimeError(f"host path leaked into {plugin_id} backend.wasm: {sorted(set(hits))}")
 
 
+_ALLOWED_SVG_TAGS = frozenset({
+    "svg", "g", "defs", "symbol", "use", "title", "desc", "metadata",
+    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+    "text", "tspan", "textpath",
+    "lineargradient", "radialgradient", "stop", "pattern", "clippath", "mask",
+    "marker", "filter",
+    "feblend", "fecolormatrix", "fecomponenttransfer", "fecomposite",
+    "feconvolvematrix", "fediffuselighting", "fedisplacementmap", "fedistantlight",
+    "fedropshadow", "feflood", "fefunca", "fefuncb", "fefuncg", "fefuncr",
+    "fegaussianblur", "femerge", "femergenode", "femorphology", "feoffset",
+    "fepointlight", "fespecularlighting", "fespotlight", "fetile", "feturbulence",
+})
+_DISALLOWED_SVG_ATTRS = frozenset({"src", "action", "formaction", "data", "ping"})
+
+
+def _svg_local_name(tag: str) -> str:
+    if "}" in tag:
+        tag = tag.rsplit("}", 1)[1]
+    if ":" in tag:
+        tag = tag.rsplit(":", 1)[1]
+    return tag.lower()
+
+
+def _has_only_fragment_css_urls(val: str) -> bool:
+    lower = val.lower()
+    idx = 0
+    while True:
+        pos = lower.find("url(", idx)
+        if pos == -1:
+            return True
+        end = lower.find(")", pos + 4)
+        if end == -1:
+            return False
+        inner = lower[pos + 4 : end].strip().strip("'\"").strip()
+        if not inner.startswith("#"):
+            return False
+        idx = end + 1
+
+
+_MAX_RASTER_DIMENSION = 4096
+_MAX_RASTER_PIXELS = 4 * 1024 * 1024
+
+
+def _parse_raster_dimensions(ext: str, data: bytes) -> tuple[int, int] | None:
+    if ext == ".png":
+        if len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n") or data[12:16] != b"IHDR":
+            return None
+        w, h = struct.unpack(">II", data[16:24])
+        return (w, h)
+    if ext == ".gif":
+        if len(data) < 10 or not (data.startswith(b"GIF87a") or data.startswith(b"GIF89a")):
+            return None
+        w, h = struct.unpack("<HH", data[6:10])
+        return (w, h)
+    if ext == ".webp":
+        if len(data) < 16 or not data.startswith(b"RIFF") or data[8:12] != b"WEBP":
+            return None
+        chunk = data[12:16]
+        if chunk == b"VP8 ":
+            if len(data) < 30 or data[23:26] != b"\x9d\x01\x2a":
+                return None
+            raw_w, raw_h = struct.unpack("<HH", data[26:30])
+            return (raw_w & 0x3FFF, raw_h & 0x3FFF)
+        if chunk == b"VP8L":
+            if len(data) < 25 or data[20] != 0x2F:
+                return None
+            bits = struct.unpack("<I", data[21:25])[0]
+            return ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
+        if chunk == b"VP8X":
+            if len(data) < 30:
+                return None
+            w = 1 + (data[24] | (data[25] << 8) | (data[26] << 16))
+            h = 1 + (data[27] | (data[28] << 8) | (data[29] << 16))
+            return (w, h)
+        return None
+    if ext in (".jpg", ".jpeg"):
+        if len(data) < 4 or data[0:2] != b"\xff\xd8" or data[2] != 0xFF:
+            return None
+        pos = 2
+        n = len(data)
+        while pos < n:
+            if data[pos] != 0xFF:
+                return None
+            while pos < n and data[pos] == 0xFF:
+                pos += 1
+            if pos >= n:
+                return None
+            marker = data[pos]
+            pos += 1
+            if marker == 0x00:
+                return None
+            if marker in (0xD9, 0xDA):
+                return None
+            if marker == 0x01 or 0xD0 <= marker <= 0xD7:
+                continue
+            if pos + 2 > n:
+                return None
+            seg_len = struct.unpack(">H", data[pos : pos + 2])[0]
+            if seg_len < 2 or pos + seg_len > n:
+                return None
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                if seg_len < 7:
+                    return None
+                h, w = struct.unpack(">HH", data[pos + 3 : pos + 7])
+                return (w, h)
+            pos += seg_len
+        return None
+    return None
+
+
+_MAX_SVG_FILTERS = 16
+_MAX_SVG_FILTER_PRIMITIVES = 32
+_MAX_SVG_FILTER_LAYERS = 64
+_MAX_SVG_FILTER_NESTING = 1
+_BUILTIN_SVG_FILTER_INPUTS = frozenset({
+    "SourceGraphic",
+    "SourceAlpha",
+    "BackgroundImage",
+    "BackgroundAlpha",
+    "FillPaint",
+    "StrokePaint",
+})
+_BINARY_FILTER_PRIMITIVES = frozenset({"feblend", "fecomposite", "fedisplacementmap"})
+_COMPONENT_TRANSFER_CHILDREN = frozenset({"fefuncr", "fefuncg", "fefuncb", "fefunca"})
+_LIGHTING_CHILDREN = frozenset({"fedistantlight", "fepointlight", "fespotlight"})
+_FILTER_META_CHILDREN = frozenset({"title", "desc", "metadata"})
+
+
+def _strict_filter_attrs(el: ET.Element) -> tuple[str | None, str | None, str | None] | None:
+    in1: str | None = None
+    in2: str | None = None
+    result: str | None = None
+    for k, v in el.attrib.items():
+        has_ns = "}" in k
+        local = k.split("}", 1)[1] if has_ns else k
+        lower = local.lower()
+        if lower not in ("in", "in2", "result"):
+            continue
+        if has_ns or local != lower:
+            return None
+        if not v or any(ch.isspace() for ch in v):
+            return None
+        if lower == "in":
+            if in1 is not None:
+                return None
+            in1 = v
+        elif lower == "in2":
+            if in2 is not None:
+                return None
+            in2 = v
+        else:
+            if result is not None:
+                return None
+            result = v
+    return (in1, in2, result)
+
+
+def _svg_child_elements(el: ET.Element) -> list[ET.Element]:
+    return [c for c in el if isinstance(c.tag, str)]
+
+
+def _is_bounded_svg_filter(filter_el: ET.Element) -> bool:
+    children = _svg_child_elements(filter_el)
+    if len(children) > _MAX_SVG_FILTER_PRIMITIVES:
+        return False
+    declared_results: set[str] = set()
+    parsed: list[tuple[ET.Element, str, tuple[str | None, str | None, str | None]]] = []
+    for child in children:
+        tag = _svg_local_name(child.tag)
+        if tag in _FILTER_META_CHILDREN:
+            if _svg_child_elements(child):
+                return False
+            continue
+        if not tag.startswith("fe"):
+            return False
+        attrs = _strict_filter_attrs(child)
+        if attrs is None:
+            return False
+        res = attrs[2]
+        if res is not None:
+            if res in declared_results:
+                return False
+            declared_results.add(res)
+        parsed.append((child, tag, attrs))
+
+    counts: dict[str, int] = {}
+    prev_count = 1
+    total_layers = 0
+
+    def resolve_input(ref: str | None) -> int | None:
+        if ref is None:
+            return prev_count
+        if ref in counts:
+            return counts[ref]
+        if ref in _BUILTIN_SVG_FILTER_INPUTS:
+            return 1
+        return None
+
+    for child, tag, (in1_ref, in2_ref, res) in parsed:
+        sub_elements = _svg_child_elements(child)
+        if tag == "femerge":
+            if len(sub_elements) > _MAX_SVG_FILTER_LAYERS:
+                return False
+            if not sub_elements:
+                layer_count = 1
+            else:
+                total = 0
+                for mnode in sub_elements:
+                    if _svg_local_name(mnode.tag) != "femergenode" or _svg_child_elements(mnode):
+                        return False
+                    m_attrs = _strict_filter_attrs(mnode)
+                    if m_attrs is None:
+                        return False
+                    c = resolve_input(m_attrs[0])
+                    if c is None:
+                        return False
+                    total += c
+                    if total > _MAX_SVG_FILTER_LAYERS:
+                        return False
+                layer_count = total
+        else:
+            if tag == "fecomponenttransfer":
+                for sub in sub_elements:
+                    if _svg_local_name(sub.tag) not in _COMPONENT_TRANSFER_CHILDREN or _svg_child_elements(sub):
+                        return False
+            elif tag in ("fediffuselighting", "fespecularlighting"):
+                for sub in sub_elements:
+                    if _svg_local_name(sub.tag) not in _LIGHTING_CHILDREN or _svg_child_elements(sub):
+                        return False
+            elif sub_elements:
+                return False
+            in1 = resolve_input(in1_ref)
+            if in1 is None:
+                return False
+            if tag in _BINARY_FILTER_PRIMITIVES or in2_ref is not None:
+                in2 = resolve_input(in2_ref)
+                if in2 is None:
+                    return False
+                layer_count = in1 + in2
+            else:
+                layer_count = in1
+            if layer_count > _MAX_SVG_FILTER_LAYERS:
+                return False
+        total_layers += layer_count
+        if total_layers > _MAX_SVG_FILTER_LAYERS:
+            return False
+        prev_count = layer_count
+        if res is not None:
+            counts[res] = layer_count
+    return True
+
+
+def _validate_icon_bytes(plugin_id: str, norm_icon: str, ext: str, data: bytes) -> None:
+    if ext in (".png", ".webp", ".jpg", ".jpeg", ".gif"):
+        dims = _parse_raster_dimensions(ext, data)
+        if dims is None:
+            raise RuntimeError(f"{plugin_id}: `{norm_icon}` has invalid or truncated {ext} header")
+        w, h = dims
+        if w <= 0 or h <= 0 or w > _MAX_RASTER_DIMENSION or h > _MAX_RASTER_DIMENSION or w * h > _MAX_RASTER_PIXELS:
+            raise RuntimeError(f"{plugin_id}: `{norm_icon}` dimensions {w}x{h} exceed allowed bounds")
+    elif ext == ".svg":
+        if b"\x00" in data:
+            raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains NUL byte")
+        try:
+            text = data.decode("utf-8").lstrip("\ufeff").strip()
+        except UnicodeDecodeError as e:
+            raise RuntimeError(f"{plugin_id}: `{norm_icon}` is not valid UTF-8: {e}") from e
+        lower_raw = text.lower()
+        if "<!doctype" in lower_raw or "<!entity" in lower_raw or "<?xml-stylesheet" in lower_raw:
+            raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains disallowed DTD/PI")
+        if re.search(r"<\?(?!xml[\s?])", lower_raw):
+            raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains disallowed processing instruction")
+        class _SvgTreeBuilder(ET.TreeBuilder):
+            def __init__(self) -> None:
+                super().__init__(insert_comments=True)
+                self._depth = 0
+                self.outside_comments = 0
+
+            def start(self, tag: str, attrs: dict[str, str]) -> ET.Element:
+                self._depth += 1
+                return super().start(tag, attrs)
+
+            def end(self, tag: str) -> ET.Element:
+                self._depth -= 1
+                return super().end(tag)
+
+            def comment(self, data: str) -> ET.Element:
+                if self._depth == 0:
+                    self.outside_comments += 1
+                return super().comment(data)
+
+        builder = _SvgTreeBuilder()
+        try:
+            # DTD, entities, and processing instructions are rejected above.
+            root = ET.fromstring(text, parser=ET.XMLParser(target=builder))  # noqa: S314
+        except ET.ParseError as e:
+            raise RuntimeError(f"{plugin_id}: `{norm_icon}` invalid SVG XML: {e}") from e
+        if not isinstance(root.tag, str) or _svg_local_name(root.tag) != "svg":
+            raise RuntimeError(f"{plugin_id}: `{norm_icon}` root element must be <svg>")
+        # Start at 1 for the XML Document node plus any top-level comments outside <svg>
+        # so the count matches roxmltree/DOMParser/package:xml.
+        count = 1 + builder.outside_comments
+        if count > 4096:
+            raise RuntimeError(f"{plugin_id}: `{norm_icon}` exceeds max SVG node count")
+        filter_count = 0
+        stack: list[tuple[ET.Element, int, bool]] = [(root, 0, False)]
+        while stack:
+            el, filter_attr_depth, in_filter = stack.pop()
+            count += 1
+            is_comment = el.tag is ET.Comment
+            if not is_comment and el.text:
+                count += 1
+            if el is not root and el.tail:
+                count += 1
+            if count > 4096:
+                raise RuntimeError(f"{plugin_id}: `{norm_icon}` exceeds max SVG node count")
+            if is_comment:
+                continue
+            if not isinstance(el.tag, str):
+                raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains unsupported XML node")
+            tag = _svg_local_name(el.tag)
+            if tag not in _ALLOWED_SVG_TAGS:
+                raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains disallowed SVG element <{tag}>")
+            next_depth = filter_attr_depth
+            next_in_filter = in_filter
+            if tag == "filter":
+                if in_filter:
+                    raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains nested <filter>")
+                filter_count += 1
+                if filter_count > _MAX_SVG_FILTERS or not _is_bounded_svg_filter(el):
+                    raise RuntimeError(f"{plugin_id}: `{norm_icon}` exceeds SVG filter layer budget")
+                next_in_filter = True
+            elif tag.startswith("fe") and not in_filter:
+                raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains <{tag}> outside <filter>")
+            applies_filter = False
+            for k, v in el.attrib.items():
+                name = _svg_local_name(k)
+                if name.startswith("on") or name in _DISALLOWED_SVG_ATTRS:
+                    raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains disallowed SVG attribute `{name}`")
+                compact = re.sub(r"[\x00-\x20\x7f]+", "", v).lower()
+                if "javascript:" in compact or "vbscript:" in compact or "data:" in compact:
+                    raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains forbidden URI scheme")
+                if name == "filter" and compact and compact != "none":
+                    applies_filter = True
+                if name == "href" and v.strip() and not v.strip().startswith("#"):
+                    raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains external href")
+                if name == "style":
+                    if "\\" in v or "@import" in compact or "expression(" in compact or not _has_only_fragment_css_urls(v):
+                        raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains disallowed CSS in style")
+                    if "filter:" in compact:
+                        applies_filter = True
+                elif "\\" in v and "(" in compact:
+                    raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains escaped CSS function")
+                elif "url(" in compact and not _has_only_fragment_css_urls(v):
+                    raise RuntimeError(f"{plugin_id}: `{norm_icon}` contains external CSS url()")
+            if applies_filter:
+                next_depth += 1
+                if next_depth > _MAX_SVG_FILTER_NESTING:
+                    raise RuntimeError(f"{plugin_id}: `{norm_icon}` nests filtered elements")
+            for child in el:
+                stack.append((child, next_depth, next_in_filter))
+
+
 def _collect_package_files(
     plugin_dir: Path,
     *,
@@ -1099,6 +1463,27 @@ def _collect_package_files(
                 files[arc] = file.read_bytes()
     elif ui_dir is not None:
         raise RuntimeError(f"missing built ui directory: {resolved_ui}")
+    assets_dir = root / "assets"
+    if assets_dir.is_symlink():
+        raise RuntimeError(f"refused symlinked assets/ directory: {assets_dir}")
+    if assets_dir.is_dir():
+        assets_root = assets_dir.resolve()
+        if not assets_root.is_relative_to(root):
+            raise RuntimeError(f"assets directory escapes plugin root: {assets_dir}")
+        for file in sorted(assets_root.rglob("*")):
+            if file.is_symlink():
+                raise RuntimeError(f"refused symlink in assets/: {file}")
+            if file.is_file():
+                _safe_regular_file(file, assets_root)
+                rel_parts = file.relative_to(assets_root).parts
+                if any(part.startswith(".") for part in rel_parts):
+                    continue
+                arc = "assets/" + file.relative_to(assets_root).as_posix()
+                if not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", arc) or any(
+                    seg in ("", ".", "..") or seg.startswith(".") for seg in arc.split("/")
+                ):
+                    raise RuntimeError(f"unsafe asset entry path `{arc}` in {assets_dir}")
+                files[arc] = file.read_bytes()
     return files
 
 
@@ -1330,7 +1715,7 @@ def snapshot_mtimes(plugin_dir: Path, watch_src: bool) -> dict[str, int]:
     out: dict[str, int] = {}
     # In --build mode, `backend.wasm` is generated by `build_wasm`; watching it
     # would re-trigger an infinite rebuild/push loop after every build.
-    roots = [plugin_dir / "manifest.json", plugin_dir / "ui"]
+    roots = [plugin_dir / "manifest.json", plugin_dir / "ui", plugin_dir / "assets"]
     if watch_src:
         roots.extend([plugin_dir / "src", plugin_dir / "wit", plugin_dir / "Cargo.toml"])
     else:
@@ -1920,6 +2305,46 @@ jobs:
                     "title": manifest.get("title", plugin_id),
                     "permissions": manifest.get("permissions", []),
                 }
+                icon_rel = manifest.get("icon")
+                if isinstance(icon_rel, str) and icon_rel.strip():
+                    norm_icon = icon_rel.strip().removeprefix("./")
+                    if (
+                        not norm_icon.startswith("assets/")
+                        or not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", norm_icon)
+                        or any(
+                            seg in ("", ".", "..") or seg.startswith(".")
+                            for seg in norm_icon.split("/")
+                        )
+                    ):
+                        raise RuntimeError(
+                            f"{plugin_id}: manifest icon `{norm_icon}` must be a safe path under assets/"
+                        )
+                    icon_bytes = pkg_files.get(norm_icon)
+                    if icon_bytes is None:
+                        raise RuntimeError(
+                            f"{plugin_id}: manifest icon `{norm_icon}` missing from package"
+                        )
+                    if len(icon_bytes) == 0 or len(icon_bytes) > 128 * 1024:
+                        raise RuntimeError(
+                            f"{plugin_id}: manifest icon `{norm_icon}` must be 1..131072 bytes"
+                        )
+                    icon_ext = Path(norm_icon).suffix.lower()
+                    if icon_ext not in (".png", ".webp", ".jpg", ".jpeg", ".gif", ".svg"):
+                        raise RuntimeError(
+                            f"{plugin_id}: unsupported manifest icon extension `{icon_ext}`"
+                        )
+                    _validate_icon_bytes(plugin_id, norm_icon, icon_ext, icon_bytes)
+                    icons_dir = out_dir / "icons"
+                    icons_dir.mkdir(parents=True, exist_ok=True)
+                    icon_name = f"{plugin_id}-{version}{icon_ext}"
+                    icon_out = icons_dir / icon_name
+                    icon_out.write_bytes(icon_bytes)
+                    expected_outputs.add(icon_out.resolve())
+                    icon_sha = hashlib.sha256(icon_bytes).hexdigest()
+                    icon_rel_url = f"icons/{icon_name}"
+                    checksum_pairs.append((icon_rel_url, icon_sha))
+                    entry["iconUrl"] = icon_rel_url
+                    entry["iconSha256"] = icon_sha
                 if "hosts" in manifest:
                     entry["hosts"] = manifest["hosts"]
                 if "description" in manifest:
@@ -1936,6 +2361,12 @@ jobs:
                 if stale.resolve() not in expected_outputs:
                     stale.unlink()
                     print(f"removed stale {stale}")
+            icons_dir = out_dir / "icons"
+            if icons_dir.is_dir():
+                for stale_icon in sorted(icons_dir.iterdir()):
+                    if stale_icon.is_file() and stale_icon.resolve() not in expected_outputs:
+                        stale_icon.unlink()
+                        print(f"removed stale {stale_icon}")
         if not is_store and args.emit_listings is not None:
             args.emit_listings.parent.mkdir(parents=True, exist_ok=True)
             args.emit_listings.write_text(

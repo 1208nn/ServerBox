@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 use tar::Archive;
 use thiserror::Error;
 
+use crate::image::{
+    MAX_ASSET_SUBDIR_DEPTH, MAX_PLUGIN_ASSET_BYTES, MAX_PLUGIN_ICON_BYTES, validate_asset_rel_path,
+    validate_packaged_image,
+};
 use crate::sign;
 
 pub const MAX_PACKAGE_BYTES: usize = 20 << 20;
@@ -195,6 +199,10 @@ pub struct Manifest {
     pub glyph: String,
     #[serde(default)]
     pub tone: String,
+    /// Optional relative path to a packaged icon image (`assets/icon.png`,
+    /// `.webp`, `.jpg`, `.gif`, `.svg`), covered by the ML-DSA-87 signature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     #[serde(default)]
     pub permissions: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -278,6 +286,10 @@ impl Manifest {
             })
         {
             return Err(PackageError::InvalidManifest("invalid os".into()));
+        }
+        if let Some(icon) = self.icon.as_deref() {
+            validate_asset_rel_path(icon)
+                .map_err(|e| PackageError::InvalidManifest(format!("invalid icon: {e}")))?;
         }
         if let Some(slot) = self.card_slot.as_deref()
             && !KNOWN_CARD_SLOTS.contains(&slot)
@@ -424,15 +436,375 @@ pub struct LoadedPackage {
     pub signer: Option<String>,
     /// Whether the package also ships a static web bundle (`ui/index.html`).
     pub has_web_ui: bool,
+    /// Validated packaged icon bytes (from `manifest.icon`), if declared.
+    pub icon_bytes: Option<Vec<u8>>,
+    /// Canonical MIME type of `icon_bytes` (`image/png`, `image/svg+xml`, etc.).
+    pub icon_mime: Option<String>,
 }
 
-fn combined_digest(manifest_raw: &[u8], wasm_bytes: &[u8]) -> String {
+fn combined_digest(
+    manifest_raw: &[u8],
+    wasm_bytes: &[u8],
+    icon_bytes: Option<&[u8]>,
+    assets_digest: Option<&[u8; 32]>,
+) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(&(manifest_raw.len() as u64).to_le_bytes());
     hasher.update(manifest_raw);
     hasher.update(&(wasm_bytes.len() as u64).to_le_bytes());
     hasher.update(wasm_bytes);
+    if let Some(icon) = icon_bytes {
+        hasher.update(&(icon.len() as u64).to_le_bytes());
+        hasher.update(icon);
+    }
+    if let Some(ad) = assets_digest {
+        hasher.update(b"assets:");
+        hasher.update(ad);
+    }
     hasher.finalize().to_hex().to_string()
+}
+
+fn hash_fsba_assets(files: &BTreeMap<String, Vec<u8>>) -> Option<[u8; 32]> {
+    let mut hasher = blake3::Hasher::new();
+    let mut any = false;
+    for (path, data) in files {
+        if path.starts_with("assets/") {
+            any = true;
+            hasher.update(&(path.len() as u64).to_le_bytes());
+            hasher.update(path.as_bytes());
+            hasher.update(&(data.len() as u64).to_le_bytes());
+            hasher.update(data);
+        }
+    }
+    any.then(|| *hasher.finalize().as_bytes())
+}
+
+const MAX_DEV_ASSET_FILES: usize = 256;
+const MAX_DEV_ASSET_SCAN_ENTRIES: usize = 512;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DevAssetStat {
+    size: u64,
+    mtime_sec: i64,
+    mtime_nsec: i64,
+}
+
+#[cfg(unix)]
+fn collect_dev_asset_entries_fd(
+    dir_fd: std::os::fd::OwnedFd,
+    prefix: &str,
+    depth: usize,
+    scanned: &mut usize,
+    out: &mut BTreeMap<String, DevAssetStat>,
+) -> Result<(), PackageError> {
+    use std::ffi::{CStr, CString};
+    use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
+
+    if depth > MAX_ASSET_SUBDIR_DEPTH {
+        return Err(PackageError::TooLarge);
+    }
+    let raw_fd = dir_fd.into_raw_fd();
+    // SAFETY: `raw_fd` is a valid owned directory fd; `fdopendir` takes ownership on success.
+    let dirp = unsafe { libc::fdopendir(raw_fd) };
+    if dirp.is_null() {
+        // SAFETY: `fdopendir` failed, so we still own `raw_fd` and must close it.
+        unsafe { libc::close(raw_fd) };
+        return Err(PackageError::Io(std::io::Error::last_os_error()));
+    }
+    struct DirGuard(*mut libc::DIR);
+    impl Drop for DirGuard {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is a live `DIR*` returned by `fdopendir`.
+            unsafe { libc::closedir(self.0) };
+        }
+    }
+    let guard = DirGuard(dirp);
+    // SAFETY: `guard.0` is an open `DIR*`.
+    let dfd = unsafe { libc::dirfd(guard.0) };
+    if dfd < 0 {
+        return Err(PackageError::Io(std::io::Error::last_os_error()));
+    }
+
+    let mut names = Vec::new();
+    loop {
+        // SAFETY: `guard.0` is exclusively accessed on this thread.
+        let ent = unsafe { libc::readdir(guard.0) };
+        if ent.is_null() {
+            break;
+        }
+        // SAFETY: `d_name` is a NUL-terminated C string within `dirent`.
+        let name_c = unsafe { CStr::from_ptr((*ent).d_name.as_ptr()) };
+        let Ok(name_str) = name_c.to_str() else {
+            continue;
+        };
+        if name_str.starts_with('.') {
+            continue;
+        }
+        *scanned += 1;
+        if *scanned > MAX_DEV_ASSET_SCAN_ENTRIES {
+            return Err(PackageError::TooLarge);
+        }
+        names.push(name_str.to_string());
+    }
+    names.sort();
+
+    for name_str in names {
+        let Ok(name_c) = CString::new(name_str.as_str()) else {
+            continue;
+        };
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: `dfd` is a valid directory fd, `name_c` is NUL-terminated, `st` is valid.
+        if unsafe { libc::fstatat(dfd, name_c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+            continue;
+        }
+        let ftype = st.st_mode & libc::S_IFMT;
+        if ftype == libc::S_IFLNK {
+            continue;
+        }
+        let rel = if prefix.is_empty() {
+            format!("assets/{name_str}")
+        } else {
+            format!("{prefix}/{name_str}")
+        };
+        if ftype == libc::S_IFDIR {
+            if depth >= MAX_ASSET_SUBDIR_DEPTH {
+                return Err(PackageError::TooLarge);
+            }
+            // SAFETY: `dfd` is valid, `name_c` is NUL-terminated; O_NOFOLLOW blocks symlink races.
+            let child_fd = unsafe {
+                libc::openat(
+                    dfd,
+                    name_c.as_ptr(),
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if child_fd >= 0 {
+                // SAFETY: `child_fd` is a valid freshly opened directory fd.
+                let owned = unsafe { OwnedFd::from_raw_fd(child_fd) };
+                collect_dev_asset_entries_fd(owned, &rel, depth + 1, scanned, out)?;
+            }
+        } else if ftype == libc::S_IFREG {
+            if out.len() >= MAX_DEV_ASSET_FILES {
+                return Err(PackageError::TooLarge);
+            }
+            out.insert(
+                rel,
+                DevAssetStat {
+                    size: st.st_size.max(0) as u64,
+                    mtime_sec: st.st_mtime as i64,
+                    mtime_nsec: st.st_mtime_nsec as i64,
+                },
+            );
+        }
+    }
+    drop(guard);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn collect_dev_assets(dir: &Path) -> Result<BTreeMap<String, DevAssetStat>, PackageError> {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    let mut out = BTreeMap::new();
+    let Ok(root_c) = CString::new(dir.as_os_str().as_encoded_bytes()) else {
+        return Ok(out);
+    };
+    // SAFETY: `root_c` is NUL-terminated.
+    let raw_root = unsafe {
+        libc::open(
+            root_c.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if raw_root < 0 {
+        return Ok(out);
+    }
+    // SAFETY: `raw_root` is a freshly opened directory fd.
+    let root_fd = unsafe { OwnedFd::from_raw_fd(raw_root) };
+    let assets_c = CString::new("assets").unwrap();
+    // SAFETY: `root_fd` is valid; O_NOFOLLOW ensures `assets` is not a symlink.
+    let raw_assets = unsafe {
+        libc::openat(
+            root_fd.as_raw_fd(),
+            assets_c.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if raw_assets < 0 {
+        return Ok(out);
+    }
+    // SAFETY: `raw_assets` is a freshly opened directory fd.
+    let assets_fd = unsafe { OwnedFd::from_raw_fd(raw_assets) };
+    let mut scanned = 0usize;
+    collect_dev_asset_entries_fd(assets_fd, "", 0, &mut scanned, &mut out)?;
+    Ok(out)
+}
+
+#[cfg(not(unix))]
+fn collect_dev_asset_entries(
+    dir: &Path,
+    prefix: &str,
+    depth: usize,
+    scanned: &mut usize,
+    out: &mut BTreeMap<String, DevAssetStat>,
+) -> Result<(), PackageError> {
+    if depth > MAX_ASSET_SUBDIR_DEPTH {
+        return Err(PackageError::TooLarge);
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Ok(());
+    };
+    let mut entries = Vec::new();
+    for entry in rd.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if name_str.starts_with('.') {
+            continue;
+        }
+        *scanned += 1;
+        if *scanned > MAX_DEV_ASSET_SCAN_ENTRIES {
+            return Err(PackageError::TooLarge);
+        }
+        entries.push((name_str.to_string(), entry.path()));
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name_str, path) in entries {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let rel = if prefix.is_empty() {
+            format!("assets/{name_str}")
+        } else {
+            format!("{prefix}/{name_str}")
+        };
+        if meta.is_dir() {
+            if depth >= MAX_ASSET_SUBDIR_DEPTH {
+                return Err(PackageError::TooLarge);
+            }
+            collect_dev_asset_entries(&path, &rel, depth + 1, scanned, out)?;
+        } else if meta.is_file() {
+            if out.len() >= MAX_DEV_ASSET_FILES {
+                return Err(PackageError::TooLarge);
+            }
+            let (mtime_sec, mtime_nsec) = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| (d.as_secs() as i64, d.subsec_nanos() as i64))
+                .unwrap_or((0, 0));
+            out.insert(
+                rel,
+                DevAssetStat {
+                    size: meta.len(),
+                    mtime_sec,
+                    mtime_nsec,
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn collect_dev_assets(dir: &Path) -> Result<BTreeMap<String, DevAssetStat>, PackageError> {
+    let mut out = BTreeMap::new();
+    let assets_dir = dir.join("assets");
+    if let Ok(meta) = std::fs::symlink_metadata(&assets_dir)
+        && !meta.file_type().is_symlink()
+        && meta.is_dir()
+    {
+        let mut scanned = 0usize;
+        collect_dev_asset_entries(&assets_dir, "", 0, &mut scanned, &mut out)?;
+    }
+    Ok(out)
+}
+
+fn open_dev_asset_confined(dir: &Path, norm: &str) -> Result<std::fs::File, PackageError> {
+    #[cfg(unix)]
+    {
+        open_confined_file(dir, norm)
+    }
+    #[cfg(not(unix))]
+    {
+        let mut cur = dir.to_path_buf();
+        let segments: Vec<&str> = norm.split('/').collect();
+        for seg in &segments[..segments.len().saturating_sub(1)] {
+            cur.push(seg);
+            let meta = std::fs::symlink_metadata(&cur)?;
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(PackageError::UnsafePath(norm.to_string()));
+            }
+        }
+        cur.push(segments[segments.len() - 1]);
+        open_no_symlink(&cur)
+    }
+}
+
+fn hash_dev_assets(dir: &Path) -> Result<Option<[u8; 32]>, PackageError> {
+    let entries = collect_dev_assets(dir)?;
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    let mut hasher = blake3::Hasher::new();
+    for (rel, stat) in entries {
+        hasher.update(&(rel.len() as u64).to_le_bytes());
+        hasher.update(rel.as_bytes());
+        if let Ok(norm) = validate_asset_rel_path(&rel)
+            && let Ok(file) = open_dev_asset_confined(dir, &norm)
+            && let Ok(bytes) = read_file_bounded(file, MAX_PLUGIN_ASSET_BYTES)
+        {
+            hasher.update(&(bytes.len() as u64).to_le_bytes());
+            hasher.update(&bytes);
+            continue;
+        }
+        hasher.update(&stat.size.to_le_bytes());
+    }
+    Ok(Some(*hasher.finalize().as_bytes()))
+}
+
+/// Computes a lightweight metadata fingerprint covering `manifest.json`,
+/// `backend.wasm`, and all regular files under `assets/` (never following
+/// symlinks) so `spawn_dev_watcher` detects edits to icons and UI assets alike.
+pub(crate) fn fingerprint_dev_dir(dir: &Path) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    for name in ["manifest.json", "backend.wasm"] {
+        hasher.update(name.as_bytes());
+        hasher.update(b"\0");
+        if let Ok(meta) = std::fs::symlink_metadata(dir.join(name))
+            && !meta.file_type().is_symlink()
+            && meta.is_file()
+        {
+            hasher.update(&meta.len().to_le_bytes());
+            if let Ok(mtime) = meta.modified()
+                && let Ok(dur) = mtime.duration_since(std::time::UNIX_EPOCH)
+            {
+                hasher.update(&dur.as_nanos().to_le_bytes());
+            }
+        }
+    }
+    match collect_dev_assets(dir) {
+        Ok(entries) => {
+            for (rel, stat) in entries {
+                hasher.update(rel.as_bytes());
+                hasher.update(b"\0");
+                hasher.update(&stat.size.to_le_bytes());
+                hasher.update(&stat.mtime_sec.to_le_bytes());
+                hasher.update(&stat.mtime_nsec.to_le_bytes());
+            }
+        }
+        Err(_) => {
+            // Distinct sentinel so crossing the asset-count/depth ceiling triggers a reload
+            // and surfaces the validation error instead of silently keeping stale state.
+            hasher.update(b"\0!assets_limit_exceeded");
+        }
+    }
+    *hasher.finalize().as_bytes()
 }
 
 /// Extracts and validates the regular file map from a `.fsba` (gzipped tar)
@@ -505,8 +877,26 @@ pub fn load_fsba(bytes: &[u8]) -> Result<LoadedPackage, PackageError> {
     manifest.validate(signer_id)?;
 
     let wasm_bytes = files.remove("backend.wasm").ok_or(PackageError::MissingFile("backend.wasm"))?;
+    let (icon_bytes, icon_mime) = if let Some(icon_raw) = manifest.icon.as_deref() {
+        let norm = validate_asset_rel_path(icon_raw)
+            .map_err(|e| PackageError::InvalidManifest(format!("invalid icon: {e}")))?;
+        let data = files.get(&norm).ok_or_else(|| {
+            PackageError::InvalidManifest(format!("manifest icon `{norm}` not found in package"))
+        })?;
+        let mime = validate_packaged_image(&norm, data, MAX_PLUGIN_ICON_BYTES)
+            .map_err(|e| PackageError::InvalidManifest(format!("invalid icon `{norm}`: {e}")))?;
+        (Some(data.clone()), Some(mime.to_string()))
+    } else {
+        (None, None)
+    };
     let wasm_digest = blake3::hash(&wasm_bytes).to_hex().to_string();
-    let content_digest = combined_digest(&manifest_raw, &wasm_bytes);
+    let assets_digest = hash_fsba_assets(&files);
+    let content_digest = combined_digest(
+        &manifest_raw,
+        &wasm_bytes,
+        icon_bytes.as_deref(),
+        assets_digest.as_ref(),
+    );
     let has_web_ui = files.contains_key("ui/index.html");
 
     Ok(LoadedPackage {
@@ -516,6 +906,8 @@ pub fn load_fsba(bytes: &[u8]) -> Result<LoadedPackage, PackageError> {
         content_digest,
         signer: signer_id.map(str::to_string),
         has_web_ui,
+        icon_bytes,
+        icon_mime,
     })
 }
 
@@ -598,8 +990,29 @@ pub fn load_dev_dir(dir: &Path) -> Result<LoadedPackage, PackageError> {
         other => other,
     })?;
     let wasm_bytes = read_file_bounded(wasm_file, MAX_PACKAGE_BYTES)?;
+    let (icon_bytes, icon_mime) = if let Some(icon_raw) = manifest.icon.as_deref() {
+        let (data, mime) = read_dev_dir_image_asset(dir, icon_raw, MAX_PLUGIN_ICON_BYTES)
+            .map_err(|e| match e {
+                PackageError::Io(io) if io.kind() == std::io::ErrorKind::NotFound => {
+                    PackageError::InvalidManifest(format!("manifest icon `{icon_raw}` not found"))
+                }
+                PackageError::TooLarge => {
+                    PackageError::InvalidManifest(format!("manifest icon `{icon_raw}` exceeds size limit"))
+                }
+                other => other,
+            })?;
+        (Some(data), Some(mime))
+    } else {
+        (None, None)
+    };
     let wasm_digest = blake3::hash(&wasm_bytes).to_hex().to_string();
-    let content_digest = combined_digest(&manifest_raw, &wasm_bytes);
+    let assets_digest = hash_dev_assets(dir)?;
+    let content_digest = combined_digest(
+        &manifest_raw,
+        &wasm_bytes,
+        icon_bytes.as_deref(),
+        assets_digest.as_ref(),
+    );
     let ui_dir_ok = std::fs::symlink_metadata(dir.join("ui"))
         .map(|m| !m.file_type().is_symlink() && m.is_dir())
         .unwrap_or(false);
@@ -615,7 +1028,117 @@ pub fn load_dev_dir(dir: &Path) -> Result<LoadedPackage, PackageError> {
         content_digest,
         signer: None,
         has_web_ui,
+        icon_bytes,
+        icon_mime,
     })
+}
+
+/// Reads and validates a packaged image asset from a `.fsba` archive.
+pub fn read_fsba_image_asset(
+    archive_bytes: &[u8],
+    rel_path: &str,
+    expected_signer: Option<&str>,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, String), PackageError> {
+    let norm = validate_asset_rel_path(rel_path).map_err(PackageError::UnsafePath)?;
+    let files = unpack_fsba_files(archive_bytes)?;
+    let signer_id = sign::signer(&files).map_err(|_| PackageError::BadSignature)?;
+    if signer_id != expected_signer {
+        return Err(PackageError::BadSignature);
+    }
+    let data = files
+        .get(&norm)
+        .ok_or_else(|| PackageError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, norm.clone())))?;
+    let mime = validate_packaged_image(&norm, data, max_bytes.min(MAX_PLUGIN_ASSET_BYTES))
+        .map_err(PackageError::InvalidManifest)?;
+    Ok((data.clone(), mime.to_string()))
+}
+
+#[cfg(unix)]
+fn open_confined_file(root: &Path, norm_rel: &str) -> Result<std::fs::File, PackageError> {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    let root_c = CString::new(root.as_os_str().as_encoded_bytes())
+        .map_err(|_| PackageError::UnsafePath(norm_rel.to_string()))?;
+    // SAFETY: `root_c` is NUL-terminated; opens the root directory read-only.
+    let raw_root = unsafe {
+        libc::open(
+            root_c.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if raw_root < 0 {
+        return Err(PackageError::Io(std::io::Error::last_os_error()));
+    }
+    // SAFETY: `raw_root` is a valid freshly opened file descriptor.
+    let mut cur_dir = unsafe { OwnedFd::from_raw_fd(raw_root) };
+
+    let segments: Vec<&str> = norm_rel.split('/').collect();
+    for seg in &segments[..segments.len().saturating_sub(1)] {
+        let seg_c = CString::new(*seg)
+            .map_err(|_| PackageError::UnsafePath(norm_rel.to_string()))?;
+        // SAFETY: `cur_dir` is a valid open directory fd; `seg_c` is NUL-terminated.
+        let next = unsafe {
+            libc::openat(
+                cur_dir.as_raw_fd(),
+                seg_c.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if next < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() == Some(libc::ELOOP) || err.raw_os_error() == Some(libc::ENOTDIR) {
+                return Err(PackageError::UnsafePath(norm_rel.to_string()));
+            }
+            return Err(PackageError::Io(err));
+        }
+        // SAFETY: `next` is a valid freshly opened directory fd.
+        cur_dir = unsafe { OwnedFd::from_raw_fd(next) };
+    }
+
+    let leaf = segments
+        .last()
+        .ok_or_else(|| PackageError::UnsafePath(norm_rel.to_string()))?;
+    let leaf_c = CString::new(*leaf)
+        .map_err(|_| PackageError::UnsafePath(norm_rel.to_string()))?;
+    // SAFETY: `cur_dir` is a valid open directory fd; `leaf_c` is NUL-terminated.
+    let raw_file = unsafe {
+        libc::openat(
+            cur_dir.as_raw_fd(),
+            leaf_c.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+        )
+    };
+    if raw_file < 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::ELOOP) {
+            return Err(PackageError::UnsafePath(norm_rel.to_string()));
+        }
+        return Err(PackageError::Io(err));
+    }
+    // SAFETY: `raw_file` is a valid freshly opened file descriptor.
+    let file = unsafe { std::fs::File::from_raw_fd(raw_file) };
+    if !file.metadata()?.is_file() {
+        return Err(PackageError::UnsafePath(norm_rel.to_string()));
+    }
+    Ok(file)
+}
+
+/// Reads and validates an image asset from a local development directory,
+/// binding each intermediate directory traversal to a retained `O_NOFOLLOW`
+/// directory handle on Unix so concurrent symlink swaps cannot escape `dir`.
+pub fn read_dev_dir_image_asset(
+    dir: &Path,
+    rel_path: &str,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, String), PackageError> {
+    let norm = validate_asset_rel_path(rel_path).map_err(PackageError::UnsafePath)?;
+    let file = open_dev_asset_confined(dir, &norm)?;
+    let cap = max_bytes.min(MAX_PLUGIN_ASSET_BYTES);
+    let data = read_file_bounded(file, cap)?;
+    let mime = validate_packaged_image(&norm, &data, cap).map_err(PackageError::InvalidManifest)?;
+    Ok((data, mime.to_string()))
 }
 
 fn normalize_entry_path(p: &Path) -> Result<String, PackageError> {
@@ -782,5 +1305,97 @@ mod tests {
         assert_eq!(localized_text(&zh_cn_only, "zh-Hans"), Some("你好".into()));
         let both = serde_json::json!({ "en": "Hello", "zh-CN": "旧", "zh": "新" });
         assert_eq!(localized_text(&both, "zh-SG"), Some("新".into()));
+    }
+
+    #[test]
+    fn loads_and_validates_packaged_manifest_icon_and_assets() {
+        const TINY_PNG: &[u8] = &[
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+            0x89,
+        ];
+        let manifest = br#"{"publisher":"acme","name":"demo","version":"1.0.0","api":2,"kind":"wasm","title":"Demo","icon":"assets/icon.png"}"#;
+        let pkg = make_fsba(&[
+            ("manifest.json", manifest),
+            ("backend.wasm", b"\0asm\x01\0\0\0"),
+            ("assets/icon.png", TINY_PNG),
+            ("assets/banner.svg", br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>"#),
+        ]);
+        let loaded = load_fsba(&pkg).unwrap();
+        assert_eq!(loaded.manifest.icon.as_deref(), Some("assets/icon.png"));
+        assert_eq!(loaded.icon_bytes.as_deref(), Some(TINY_PNG));
+        assert_eq!(loaded.icon_mime.as_deref(), Some("image/png"));
+
+        let (asset_bytes, asset_mime) =
+            read_fsba_image_asset(&pkg, "assets/banner.svg", None, MAX_PLUGIN_ASSET_BYTES).unwrap();
+        assert_eq!(asset_mime, "image/svg+xml");
+        assert!(asset_bytes.starts_with(b"<svg"));
+
+        // Missing declared icon fails manifest validation.
+        let missing_icon = make_fsba(&[
+            ("manifest.json", manifest),
+            ("backend.wasm", b"\0asm\x01\0\0\0"),
+        ]);
+        assert!(matches!(load_fsba(&missing_icon), Err(PackageError::InvalidManifest(_))));
+
+        // Spoofed PNG magic bytes fail validation.
+        let bad_magic = make_fsba(&[
+            ("manifest.json", manifest),
+            ("backend.wasm", b"\0asm\x01\0\0\0"),
+            ("assets/icon.png", b"not a real png"),
+        ]);
+        assert!(matches!(load_fsba(&bad_magic), Err(PackageError::InvalidManifest(_))));
+    }
+
+    #[test]
+    fn dev_dir_enforces_asset_limits_and_subsecond_fingerprint() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(
+            dir.join("manifest.json"),
+            br#"{"publisher":"acme","name":"devlim","version":"1.0.0","api":2,"kind":"wasm","title":"Dev"}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("backend.wasm"), b"\0asm\x01\0\0\0").unwrap();
+        let assets = dir.join("assets");
+        std::fs::create_dir(&assets).unwrap();
+
+        // Subsecond same-size edit within the same second changes fingerprint_dev_dir.
+        let svg_a = br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>"#;
+        let svg_b = br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>"#;
+        assert_eq!(svg_a.len(), svg_b.len());
+        let banner = assets.join("banner.svg");
+        std::fs::write(&banner, svg_a).unwrap();
+        let t1 = std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, 100_000_000);
+        let t2 = std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, 600_000_000);
+        std::fs::OpenOptions::new().write(true).open(&banner).unwrap().set_modified(t1).unwrap();
+        let fp1 = fingerprint_dev_dir(dir);
+        std::fs::write(&banner, svg_b).unwrap();
+        std::fs::OpenOptions::new().write(true).open(&banner).unwrap().set_modified(t2).unwrap();
+        let fp2 = fingerprint_dev_dir(dir);
+        assert_ne!(fp1, fp2, "same-size subsecond asset edit must change dev fingerprint");
+
+        // Exceeding MAX_DEV_ASSET_FILES (256) is explicitly rejected by load_dev_dir.
+        for i in 0..MAX_DEV_ASSET_FILES {
+            std::fs::write(assets.join(format!("img_{i:03}.svg")), svg_a).unwrap();
+        }
+        // banner.svg + 256 img_*.svg = 257 files > MAX_DEV_ASSET_FILES
+        assert!(matches!(load_dev_dir(dir), Err(PackageError::TooLarge)));
+        let fp_overflow = fingerprint_dev_dir(dir);
+        assert_ne!(fp2, fp_overflow);
+
+        // Clean back to a single deep nested path exceeding MAX_ASSET_SUBDIR_DEPTH.
+        std::fs::remove_dir_all(&assets).unwrap();
+        let mut deep = assets.clone();
+        for i in 0..=MAX_ASSET_SUBDIR_DEPTH {
+            deep = deep.join(format!("d{i}"));
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("deep.svg"), svg_a).unwrap();
+        assert!(matches!(load_dev_dir(dir), Err(PackageError::TooLarge)));
+        assert!(validate_asset_rel_path("assets/d0/d1/d2/d3/d4/d5/d6/d7/d8/deep.svg").is_err());
+        assert!(validate_asset_rel_path("assets/d0/d1/d2/d3/d4/d5/d6/d7/ok.svg").is_ok());
     }
 }

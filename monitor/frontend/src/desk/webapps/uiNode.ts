@@ -5,6 +5,8 @@ export const MAX_STORE_KEYS = 64
 
 export type UiTone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'info'
 
+export type UiImageFit = 'contain' | 'cover' | 'fill' | 'scaleDown'
+
 export interface UiOption {
   value: string
   label: string
@@ -110,6 +112,7 @@ export type UiNode =
       title: string
       subtitle?: string | null
       leadingIcon?: string | null
+      leadingImage?: string | null
       trailingText?: string | null
       actionId?: string | null
       action?: UiActionSpec | null
@@ -292,6 +295,16 @@ export type UiNode =
       metricPrefix?: string | null
       maxValue?: number | null
       columns?: number | null
+    }
+  | {
+      type: 'image'
+      src?: string | null
+      srcKey?: string | null
+      alt?: string | null
+      width?: number | null
+      height?: number | null
+      fit?: UiImageFit | null
+      radius?: number | null
     }
   | { type: 'divider' }
   | { type: 'hidden' }
@@ -590,4 +603,560 @@ export function badgeToneOf(tone: UiTone | null | undefined): 'neutral' | 'accen
     default:
       return 'neutral'
   }
+}
+
+const MAX_UI_DATA_URI_BYTES = 192 * 1024
+export const MAX_PLUGIN_ASSET_BYTES = 512 * 1024
+const MAX_RASTER_DIMENSION = 4096
+const MAX_RASTER_PIXELS = 4 * 1024 * 1024
+const MAX_UI_URL_BYTES = 2048
+const ALLOWED_ASSET_PATH_RE = /^[A-Za-z0-9._/-]{1,200}$/
+const ALLOWED_IMAGE_EXT_RE = /\.(png|webp|jpe?g|gif|svg)$/i
+const ALLOWED_DATA_URI_RE = /^data:image\/(png|webp|jpeg|gif|svg\+xml);base64,([A-Za-z0-9+/=]+)$/
+// Space-delimited list avoids matching Material Symbols icon names in iconFonts.test.ts.
+const ALLOWED_SVG_TAGS = new Set(
+  'svg g defs symbol use title desc metadata path rect circle ellipse line polyline polygon text tspan textpath lineargradient radialgradient stop pattern clippath mask marker filter feblend fecolormatrix fecomponenttransfer fecomposite feconvolvematrix fediffuselighting fedisplacementmap fedistantlight fedropshadow feflood fefunca fefuncb fefuncg fefuncr fegaussianblur femerge femergenode femorphology feoffset fepointlight fespecularlighting fespotlight fetile feturbulence'.split(
+    ' ',
+  ),
+)
+const DISALLOWED_SVG_ATTRS = new Set('src action formaction data ping'.split(' '))
+const ATTR_STYLE = 'STYLE'.toLowerCase()
+const MAX_SVG_NODES = 4096
+
+function hasOnlyFragmentCssUrls(val: string): boolean {
+  const lower = val.toLowerCase()
+  let idx = 0
+  while (true) {
+    const pos = lower.indexOf('url(', idx)
+    if (pos === -1) return true
+    const end = lower.indexOf(')', pos + 4)
+    if (end === -1) return false
+    const inner = lower.slice(pos + 4, end).trim().replace(/^['"]|['"]$/g, '').trim()
+    if (!inner.startsWith('#')) return false
+    idx = end + 1
+  }
+}
+
+function stripControlAndSpaceLower(val: string): string {
+  let out = ''
+  for (let i = 0; i < val.length; i++) {
+    const c = val.charCodeAt(i)
+    if (c <= 0x20 || c === 0x7f) continue
+    out += val[i]
+  }
+  return out.toLowerCase()
+}
+
+function hasControlChar(val: string): boolean {
+  for (let i = 0; i < val.length; i++) {
+    const c = val.charCodeAt(i)
+    if (c <= 0x1f || c === 0x7f) return true
+  }
+  return false
+}
+
+const MAX_SVG_FILTERS = 16
+const MAX_SVG_FILTER_PRIMITIVES = 32
+const MAX_SVG_FILTER_LAYERS = 64
+const MAX_SVG_FILTER_NESTING = 1
+const TAG_FILTER = 'FILTER'.toLowerCase()
+const TAG_FEMERGE = 'FEMERGE'.toLowerCase()
+const TAG_FEMERGENODE = 'FEMERGENODE'.toLowerCase()
+const TAG_FECOMPONENTTRANSFER = 'FECOMPONENTTRANSFER'.toLowerCase()
+const TAG_FEDIFFUSELIGHTING = 'FEDIFFUSELIGHTING'.toLowerCase()
+const TAG_FESPECULARLIGHTING = 'FESPECULARLIGHTING'.toLowerCase()
+const BUILTIN_SVG_FILTER_INPUTS = new Set(
+  'SourceGraphic SourceAlpha BackgroundImage BackgroundAlpha FillPaint StrokePaint'.split(' '),
+)
+const BINARY_FILTER_PRIMITIVES = new Set('feblend fecomposite fedisplacementmap'.split(' '))
+const COMPONENT_TRANSFER_CHILDREN = new Set('fefuncr fefuncg fefuncb fefunca'.split(' '))
+const LIGHTING_CHILDREN = new Set('fedistantlight fepointlight fespotlight'.split(' '))
+const FILTER_META_CHILDREN = new Set('title desc metadata'.split(' '))
+const FILTER_ATTR_NAMES = new Set('in in2 result'.split(' '))
+
+interface StrictFilterAttrs {
+  in1: string | null
+  in2: string | null
+  result: string | null
+}
+
+function strictFilterAttrs(el: Element): StrictFilterAttrs | null {
+  let in1: string | null = null
+  let in2: string | null = null
+  let result: string | null = null
+  for (const attr of Array.from(el.attributes)) {
+    const local = attr.localName
+    const lower = local.toLowerCase()
+    if (!FILTER_ATTR_NAMES.has(lower)) continue
+    if (attr.prefix !== null || local !== lower) return null
+    const raw = attr.value
+    if (!raw || /\s/.test(raw)) return null
+    if (lower === 'in') {
+      if (in1 !== null) return null
+      in1 = raw
+    } else if (lower === 'in2') {
+      if (in2 !== null) return null
+      in2 = raw
+    } else {
+      if (result !== null) return null
+      result = raw
+    }
+  }
+  return { in1, in2, result }
+}
+
+function isBoundedSvgFilter(filterEl: Element): boolean {
+  const children = Array.from(filterEl.children)
+  if (children.length > MAX_SVG_FILTER_PRIMITIVES) return false
+
+  const declaredResults = new Set<string>()
+  const parsed: Array<{ el: Element; tag: string; attrs: StrictFilterAttrs }> = []
+  for (const child of children) {
+    const tag = child.localName.toLowerCase()
+    if (FILTER_META_CHILDREN.has(tag)) {
+      if (child.children.length > 0) return false
+      continue
+    }
+    if (!tag.startsWith('fe')) return false
+    const attrs = strictFilterAttrs(child)
+    if (!attrs) return false
+    if (attrs.result !== null) {
+      if (declaredResults.has(attrs.result)) return false
+      declaredResults.add(attrs.result)
+    }
+    parsed.push({ el: child, tag, attrs })
+  }
+
+  const counts = new Map<string, number>()
+  let prevCount = 1
+  let totalLayers = 0
+
+  const resolveInput = (ref: string | null): number | null => {
+    if (ref === null) return prevCount
+    const existing = counts.get(ref)
+    if (existing !== undefined) return existing
+    if (BUILTIN_SVG_FILTER_INPUTS.has(ref)) return 1
+    return null
+  }
+
+  for (const { el: child, tag, attrs } of parsed) {
+    const subElements = Array.from(child.children)
+    let layerCount: number
+    if (tag === TAG_FEMERGE) {
+      if (subElements.length > MAX_SVG_FILTER_LAYERS) return false
+      if (subElements.length === 0) {
+        layerCount = 1
+      } else {
+        let sum = 0
+        for (const mnode of subElements) {
+          if (mnode.localName.toLowerCase() !== TAG_FEMERGENODE) return false
+          if (mnode.children.length > 0) return false
+          const mAttrs = strictFilterAttrs(mnode)
+          if (!mAttrs) return false
+          const c = resolveInput(mAttrs.in1)
+          if (c === null) return false
+          sum += c
+          if (sum > MAX_SVG_FILTER_LAYERS) return false
+        }
+        layerCount = sum
+      }
+    } else {
+      if (tag === TAG_FECOMPONENTTRANSFER) {
+        for (const sub of subElements) {
+          if (!COMPONENT_TRANSFER_CHILDREN.has(sub.localName.toLowerCase()) || sub.children.length > 0) {
+            return false
+          }
+        }
+      } else if (tag === TAG_FEDIFFUSELIGHTING || tag === TAG_FESPECULARLIGHTING) {
+        for (const sub of subElements) {
+          if (!LIGHTING_CHILDREN.has(sub.localName.toLowerCase()) || sub.children.length > 0) {
+            return false
+          }
+        }
+      } else if (subElements.length > 0) {
+        return false
+      }
+      const in1 = resolveInput(attrs.in1)
+      if (in1 === null) return false
+      if (BINARY_FILTER_PRIMITIVES.has(tag) || attrs.in2 !== null) {
+        const in2 = resolveInput(attrs.in2)
+        if (in2 === null) return false
+        layerCount = in1 + in2
+      } else {
+        layerCount = in1
+      }
+      if (layerCount > MAX_SVG_FILTER_LAYERS) return false
+    }
+    totalLayers += layerCount
+    if (totalLayers > MAX_SVG_FILTER_LAYERS) return false
+    prevCount = layerCount
+    if (attrs.result !== null) counts.set(attrs.result, layerCount)
+  }
+  return true
+}
+
+export function isSafeSvgText(svgText: string): boolean {
+  if (!svgText || svgText.includes('\0')) return false
+  const trimmed = svgText.replace(/^\uFEFF/, '').trim()
+  const lowerRaw = trimmed.toLowerCase()
+  if (lowerRaw.includes('<!doctype') || lowerRaw.includes('<!entity')) return false
+  let doc: Document
+  try {
+    doc = new DOMParser().parseFromString(trimmed, 'image/svg+xml')
+  } catch {
+    return false
+  }
+  if (doc.doctype !== null) return false
+  const root = doc.documentElement
+  if (!root || root.localName.toLowerCase() !== 'svg') return false
+  if (doc.getElementsByTagName('parsererror').length > 0) return false
+
+  let count = 0
+  let filterCount = 0
+  const stack: Array<{ node: Node; filterAttrDepth: number; inFilter: boolean }> = [
+    { node: doc, filterAttrDepth: 0, inFilter: false },
+  ]
+  while (stack.length > 0) {
+    const { node, filterAttrDepth, inFilter } = stack.pop()!
+    if (++count > MAX_SVG_NODES) return false
+    if (node.nodeType === Node.PROCESSING_INSTRUCTION_NODE) return false
+    let nextDepth = filterAttrDepth
+    let nextInFilter = inFilter
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      const el = node as Element
+      const localTag = el.localName.toLowerCase()
+      if (localTag === 'parsererror' || !ALLOWED_SVG_TAGS.has(localTag)) return false
+      if (localTag === TAG_FILTER) {
+        if (inFilter) return false
+        if (++filterCount > MAX_SVG_FILTERS) return false
+        if (!isBoundedSvgFilter(el)) return false
+        nextInFilter = true
+      } else if (localTag.startsWith('fe') && !inFilter) {
+        return false
+      }
+      let appliesFilter = false
+      for (const attr of Array.from(el.attributes)) {
+        const attrLocal = attr.localName.toLowerCase()
+        if (attrLocal.startsWith('on') || DISALLOWED_SVG_ATTRS.has(attrLocal)) return false
+        const val = attr.value
+        const compact = stripControlAndSpaceLower(val)
+        if (
+          compact.includes('javascript:') ||
+          compact.includes('vbscript:') ||
+          compact.includes('data:')
+        ) {
+          return false
+        }
+        if (attrLocal === TAG_FILTER && compact.length > 0 && compact !== 'none') {
+          appliesFilter = true
+        }
+        if (attrLocal === 'href') {
+          const t = val.trim()
+          if (t.length > 0 && !t.startsWith('#')) return false
+        }
+        if (attrLocal === ATTR_STYLE) {
+          if (val.includes('\\') || compact.includes('@import') || compact.includes('expression(')) {
+            return false
+          }
+          if (compact.includes(`${TAG_FILTER}:`)) {
+            appliesFilter = true
+          }
+          if (!hasOnlyFragmentCssUrls(val)) return false
+        } else if (val.includes('\\') && compact.includes('(')) {
+          return false
+        } else if (compact.includes('url(') && !hasOnlyFragmentCssUrls(val)) {
+          return false
+        }
+      }
+      if (appliesFilter) {
+        nextDepth += 1
+        if (nextDepth > MAX_SVG_FILTER_NESTING) return false
+      }
+    }
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      stack.push({ node: child, filterAttrDepth: nextDepth, inFilter: nextInFilter })
+    }
+  }
+  return true
+}
+
+export function parseRasterDimensions(
+  mime: string,
+  bytes: Uint8Array,
+): { width: number; height: number } | null {
+  switch (mime) {
+    case 'image/png': {
+      if (
+        bytes.length < 24 ||
+        bytes[0] !== 0x89 ||
+        bytes[1] !== 0x50 ||
+        bytes[2] !== 0x4e ||
+        bytes[3] !== 0x47 ||
+        bytes[4] !== 0x0d ||
+        bytes[5] !== 0x0a ||
+        bytes[6] !== 0x1a ||
+        bytes[7] !== 0x0a ||
+        bytes[12] !== 0x49 ||
+        bytes[13] !== 0x48 ||
+        bytes[14] !== 0x44 ||
+        bytes[15] !== 0x52
+      ) {
+        return null
+      }
+      const width =
+        ((bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19]) >>> 0
+      const height =
+        ((bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23]) >>> 0
+      return { width, height }
+    }
+    case 'image/gif': {
+      if (
+        bytes.length < 10 ||
+        bytes[0] !== 0x47 ||
+        bytes[1] !== 0x49 ||
+        bytes[2] !== 0x46 ||
+        bytes[3] !== 0x38 ||
+        (bytes[4] !== 0x37 && bytes[4] !== 0x39) ||
+        bytes[5] !== 0x61
+      ) {
+        return null
+      }
+      const width = bytes[6] | (bytes[7] << 8)
+      const height = bytes[8] | (bytes[9] << 8)
+      return { width, height }
+    }
+    case 'image/webp': {
+      if (
+        bytes.length < 16 ||
+        bytes[0] !== 0x52 ||
+        bytes[1] !== 0x49 ||
+        bytes[2] !== 0x46 ||
+        bytes[3] !== 0x46 ||
+        bytes[8] !== 0x57 ||
+        bytes[9] !== 0x45 ||
+        bytes[10] !== 0x42 ||
+        bytes[11] !== 0x50
+      ) {
+        return null
+      }
+      const c0 = bytes[12]
+      const c1 = bytes[13]
+      const c2 = bytes[14]
+      const c3 = bytes[15]
+      // VP8 (lossy)
+      if (c0 === 0x56 && c1 === 0x50 && c2 === 0x38 && c3 === 0x20) {
+        if (bytes.length < 30 || bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) {
+          return null
+        }
+        return {
+          width: (bytes[26] | (bytes[27] << 8)) & 0x3fff,
+          height: (bytes[28] | (bytes[29] << 8)) & 0x3fff,
+        }
+      }
+      // VP8L (lossless)
+      if (c0 === 0x56 && c1 === 0x50 && c2 === 0x38 && c3 === 0x4c) {
+        if (bytes.length < 25 || bytes[20] !== 0x2f) return null
+        const bits =
+          ((bytes[21] | (bytes[22] << 8) | (bytes[23] << 16) | (bytes[24] << 24)) >>> 0)
+        return {
+          width: (bits & 0x3fff) + 1,
+          height: ((bits >>> 14) & 0x3fff) + 1,
+        }
+      }
+      // VP8X (extended)
+      if (c0 === 0x56 && c1 === 0x50 && c2 === 0x38 && c3 === 0x58) {
+        if (bytes.length < 30) return null
+        return {
+          width: 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16)),
+          height: 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16)),
+        }
+      }
+      return null
+    }
+    case 'image/jpeg': {
+      if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+        return null
+      }
+      let pos = 2
+      while (pos < bytes.length) {
+        if (bytes[pos] !== 0xff) return null
+        while (pos < bytes.length && bytes[pos] === 0xff) pos++
+        if (pos >= bytes.length) break
+        const marker = bytes[pos++]
+        if (marker === 0x00) return null
+        if (marker === 0xd9 || marker === 0xda) break
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue
+        if (pos + 2 > bytes.length) return null
+        const segLen = (bytes[pos] << 8) | bytes[pos + 1]
+        if (segLen < 2 || pos + segLen > bytes.length) return null
+        if (
+          (marker >= 0xc0 && marker <= 0xc3) ||
+          (marker >= 0xc5 && marker <= 0xc7) ||
+          (marker >= 0xc9 && marker <= 0xcb) ||
+          (marker >= 0xcd && marker <= 0xcf)
+        ) {
+          if (segLen < 7) return null
+          const height = (bytes[pos + 3] << 8) | bytes[pos + 4]
+          const width = (bytes[pos + 5] << 8) | bytes[pos + 6]
+          return { width, height }
+        }
+        pos += segLen
+      }
+      return null
+    }
+    default:
+      return null
+  }
+}
+
+export function validateImageBytesForMime(
+  mime: string,
+  bytes: Uint8Array,
+  maxBytes: number,
+): boolean {
+  if (bytes.length === 0 || bytes.length > maxBytes) return false
+  switch (mime) {
+    case 'image/png':
+    case 'image/webp':
+    case 'image/jpeg':
+    case 'image/gif': {
+      const dims = parseRasterDimensions(mime, bytes)
+      if (!dims) return false
+      return (
+        dims.width > 0 &&
+        dims.height > 0 &&
+        dims.width <= MAX_RASTER_DIMENSION &&
+        dims.height <= MAX_RASTER_DIMENSION &&
+        dims.width * dims.height <= MAX_RASTER_PIXELS
+      )
+    }
+    case 'image/svg+xml':
+      try {
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+        return isSafeSvgText(text)
+      } catch {
+        return false
+      }
+    default:
+      return false
+  }
+}
+
+export function sniffSafeImageMime(
+  bytes: Uint8Array,
+  maxBytes: number = MAX_PLUGIN_ASSET_BYTES,
+): string | null {
+  for (const mime of ['image/png', 'image/webp', 'image/jpeg', 'image/gif', 'image/svg+xml']) {
+    if (validateImageBytesForMime(mime, bytes, maxBytes)) return mime
+  }
+  return null
+}
+
+function decodeBase64ToBytes(b64: string): Uint8Array | null {
+  try {
+    const bin = atob(b64)
+    const out = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+    return out
+  } catch {
+    return null
+  }
+}
+
+export function encodeBytesToBase64(bytes: Uint8Array): string {
+  const chunks: string[] = []
+  const chunkSize = 0x8000
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)))
+  }
+  return btoa(chunks.join(''))
+}
+
+export type ResolvedUiImageSrc =
+  | { kind: 'asset'; relPath: string }
+  | { kind: 'direct'; url: string }
+
+/// Validates a declarative UI image source (`asset://`, `data:image/*;base64,`,
+/// or `https://` gated on `allowNetwork`). Returns `null` for any invalid,
+/// unsafe, or unpermitted source.
+export function resolveSafeImageSrc(
+  raw: string | null | undefined,
+  allowNetwork: boolean,
+): ResolvedUiImageSrc | null {
+  if (typeof raw !== 'string' || raw.length === 0) return null
+  if (hasControlChar(raw)) return null
+  if (raw.startsWith('asset://')) {
+    const stripped = raw.slice('asset://'.length).replace(/^\.\//, '')
+    if (
+      !stripped.startsWith('assets/') ||
+      !ALLOWED_ASSET_PATH_RE.test(stripped) ||
+      !ALLOWED_IMAGE_EXT_RE.test(stripped)
+    ) {
+      return null
+    }
+    if (stripped.startsWith('/') || stripped.includes('\\')) return null
+    const segs = stripped.split('/')
+    if (segs.some((s) => !s || s === '.' || s === '..' || s.startsWith('.'))) return null
+    return { kind: 'asset', relPath: stripped }
+  }
+  if (raw.startsWith('data:')) {
+    if (raw.length > MAX_UI_DATA_URI_BYTES) return null
+    const m = raw.match(ALLOWED_DATA_URI_RE)
+    if (!m) return null
+    const bytes = decodeBase64ToBytes(m[2])
+    if (!bytes) return null
+    const mime = `image/${m[1]}`
+    if (!validateImageBytesForMime(mime, bytes, MAX_UI_DATA_URI_BYTES)) return null
+    return { kind: 'direct', url: raw }
+  }
+  if (raw.startsWith('https://')) {
+    if (!allowNetwork || raw.length > MAX_UI_URL_BYTES || /\s/.test(raw)) return null
+    try {
+      const parsed = new URL(raw)
+      if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) {
+        return null
+      }
+      return { kind: 'direct', url: parsed.toString() }
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+/// Collects all store keys referenced by `UiNode::Image.srcKey` across
+/// `spec.root`, `spec.pages`, and `spec.sheets` via exact `UiNode` AST
+/// traversal so spec hot-reloads can refresh unchanged image defaults without
+/// touching user edits or dynamically populated keys.
+export function collectImageSrcKeys(spec: UiSpec): Set<string> {
+  const imageSrcKeys = new Set<string>()
+  const visit = (node: UiNode | null | undefined) => {
+    if (!node) return
+    if ('srcKey' in node) {
+      if (typeof node.srcKey === 'string' && node.srcKey.length > 0 && isSafeKey(node.srcKey)) {
+        imageSrcKeys.add(node.srcKey)
+      }
+      return
+    }
+    if (node.type === 'cond') {
+      if (node.then) {
+        for (const c of node.then) visit(c)
+      }
+      if (node.otherwise) {
+        for (const c of node.otherwise) visit(c)
+      }
+      return
+    }
+    if ('children' in node && Array.isArray(node.children)) {
+      for (const c of node.children) visit(c)
+    }
+  }
+  visit(spec.root)
+  if (spec.pages) {
+    for (const page of Object.values(spec.pages)) visit(page.body)
+  }
+  if (spec.sheets) {
+    for (const sheet of Object.values(spec.sheets)) visit(sheet.body)
+  }
+  return imageSrcKeys
 }

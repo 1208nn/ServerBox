@@ -8,6 +8,7 @@
   import ReactivePluginNode from './ReactivePluginNode.svelte'
   import {
     MAX_STORE_KEYS,
+    collectImageSrcKeys,
     createNullRecord,
     evalDerivedMap,
     getOwn,
@@ -23,6 +24,8 @@
 
   interface Props {
     spec: UiSpec
+    allowNetwork?: boolean
+    resolveAsset?: (relPath: string) => Promise<string | null>
     onaction: (
       actionId: string,
       payload: Record<string, unknown>,
@@ -31,7 +34,7 @@
     onrunjob?: (method: string, args: Record<string, unknown>, title?: string) => Promise<void>
   }
 
-  let { spec, onaction, onrunjob }: Props = $props()
+  let { spec, allowNetwork = false, resolveAsset, onaction, onrunjob }: Props = $props()
 
   let store = $state<Record<string, unknown>>({})
   let computed = $derived.by(() => evalDerivedMap(spec.derived, store))
@@ -58,10 +61,10 @@
   $effect(() => {
     const incoming = spec
     if (incoming === lastSpecRef) return
-    const preserve = lastSpecRef !== null
+    const prevSpec = lastSpecRef
     lastSpecRef = incoming
     untrack(() => {
-      if (!preserve) {
+      if (!prevSpec) {
         const next: Record<string, unknown> = {}
         let count = 0
         for (const [k, v] of Object.entries(incoming.initialState)) {
@@ -72,12 +75,21 @@
         }
         store = next
       } else {
+        const imageSrcKeys = collectImageSrcKeys(incoming)
         let count = Object.keys(store).length
         for (const [k, v] of Object.entries(incoming.initialState)) {
           if (!isSafeKey(k)) continue
-          if (!Object.hasOwn(store, k) && count < MAX_STORE_KEYS) {
+          if (!Object.hasOwn(store, k)) {
+            if (count < MAX_STORE_KEYS) {
+              store[k] = v
+              count += 1
+            }
+          } else if (
+            imageSrcKeys.has(k) &&
+            Object.hasOwn(prevSpec.initialState, k) &&
+            store[k] === getOwn(prevSpec.initialState, k)
+          ) {
             store[k] = v
-            count += 1
           }
         }
       }
@@ -397,7 +409,7 @@
     <Button variant="ghost" onclick={() => (pageStack = pageStack.slice(0, -1))}>← Back</Button>
     <span class="r-subpage-title">{interpolateTemplate(currentPage.title, store, computed)}</span>
   </div>
-  <ReactivePluginNode node={currentPage.body} {store} {computed} {userBusy} onset={setKey} ondispatch={dispatch} />
+  <ReactivePluginNode node={currentPage.body} {store} {computed} {userBusy} {allowNetwork} {resolveAsset} onset={setKey} ondispatch={dispatch} />
 {:else}
   {#if (spec.headerActions && spec.headerActions.length > 0) || spec.fab}
     <div class="r-top-actions">
@@ -419,7 +431,7 @@
       {/if}
     </div>
   {/if}
-  <ReactivePluginNode node={spec.root} {store} {computed} {userBusy} onset={setKey} ondispatch={dispatch} />
+  <ReactivePluginNode node={spec.root} {store} {computed} {userBusy} {allowNetwork} {resolveAsset} onset={setKey} ondispatch={dispatch} />
 {/if}
 
 {#if activeSheet}
@@ -428,7 +440,7 @@
       <Card>
         <div class="r-modal-body">
           <h3 class="r-modal-title">{interpolateTemplate(activeSheet.title, store, computed)}</h3>
-          <ReactivePluginNode node={activeSheet.body} {store} {computed} {userBusy} onset={setKey} ondispatch={dispatch} />
+          <ReactivePluginNode node={activeSheet.body} {store} {computed} {userBusy} {allowNetwork} {resolveAsset} onset={setKey} ondispatch={dispatch} />
           <div class="r-modal-actions">
             <Button variant="ghost" onclick={() => (activeSheetId = null)}>Cancel</Button>
             {#if activeSheet.submitAction}

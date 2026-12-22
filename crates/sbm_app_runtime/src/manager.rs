@@ -16,10 +16,11 @@ use wasmtime::Engine;
 
 use crate::engine::{atomic_write_unique, remove_cached_component, shared_engine};
 use crate::hooks::{HookEvent, HookKind};
+use crate::image::{MAX_PLUGIN_ASSET_BYTES, MAX_PLUGIN_ICON_BYTES};
 use crate::metrics::MetricStore;
 use crate::package::{
     LoadedPackage, MAX_PACKAGE_BYTES, Manifest, PackageError, load_dev_dir, load_fsba, read_bounded,
-    read_file_bounded,
+    read_dev_dir_image_asset, read_file_bounded, read_fsba_image_asset,
 };
 use crate::probes::{
     ProbeDef, ProbePlan, ProbeResult, ProbeScheduler, RegisteredPluginProbes, validate_probe_defs,
@@ -123,7 +124,7 @@ pub enum PluginSource {
     DevDir { dir: PathBuf },
 }
 
-const CACHED_META_SCHEMA_VERSION: u32 = 2;
+const CACHED_META_SCHEMA_VERSION: u32 = 3;
 const CACHED_META_RUNTIME_ABI: &str = concat!(env!("CARGO_PKG_VERSION"), ":wit-app-0.1.0");
 const HOOK_RETRY_BASE_BACKOFF: Duration = Duration::from_secs(30);
 const HOOK_RETRY_MAX_BACKOFF: Duration = Duration::from_secs(300);
@@ -221,6 +222,9 @@ pub struct PackagePreview {
     pub description: Option<String>,
     pub glyph: String,
     pub tone: String,
+    pub icon: Option<String>,
+    pub icon_bytes: Option<Vec<u8>>,
+    pub icon_mime: Option<String>,
     pub permissions: Vec<String>,
     /// Allowlisted executables declared for `exec-argv` (`manifest.execAllow`).
     pub exec_allow: Vec<String>,
@@ -240,6 +244,8 @@ pub struct PluginSnapshot {
     pub description: Option<String>,
     pub glyph: String,
     pub tone: String,
+    /// Optional packaged icon path declared by `manifest.icon`.
+    pub icon: Option<String>,
     /// Permissions declared by the current manifest.
     pub permissions: Vec<String>,
     /// Allowlisted executables declared for `exec-argv` (`manifest.execAllow`).
@@ -545,6 +551,7 @@ impl LivePlugin {
             description: self.manifest.description_for(locale),
             glyph: self.manifest.glyph.clone(),
             tone: self.manifest.tone.clone(),
+            icon: self.manifest.icon.clone(),
             permissions: self.manifest.permissions.clone(),
             exec_allow: self.manifest.exec_allow.clone(),
             os: self.manifest.os.clone(),
@@ -1113,6 +1120,41 @@ impl PluginManager {
             ))));
         }
         Ok(())
+    }
+
+    /// Reads and validates a packaged image asset (`asset://...` or
+    /// `manifest.icon`) from an installed `.fsba` archive or mounted dev dir.
+    pub fn read_asset(&self, id: &str, rel_path: &str) -> Result<(Vec<u8>, String), ManagerError> {
+        let (source, expected_signer, is_manifest_icon) = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let p = st
+                .plugins
+                .get(id)
+                .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
+            let is_icon = p
+                .manifest
+                .icon
+                .as_deref()
+                .is_some_and(|icon| icon.strip_prefix("./").unwrap_or(icon) == rel_path.strip_prefix("./").unwrap_or(rel_path));
+            (p.source.clone(), p.signer.clone(), is_icon)
+        };
+        let cap = if is_manifest_icon {
+            MAX_PLUGIN_ICON_BYTES
+        } else {
+            MAX_PLUGIN_ASSET_BYTES
+        };
+        match source {
+            PluginSource::Installed { file } => {
+                let archive = read_bounded(&file, MAX_PACKAGE_BYTES, true)?;
+                Ok(read_fsba_image_asset(
+                    &archive,
+                    rel_path,
+                    expected_signer.as_deref(),
+                    cap,
+                )?)
+            }
+            PluginSource::DevDir { dir } => Ok(read_dev_dir_image_asset(&dir, rel_path, cap)?),
+        }
     }
 
     /// Installs or atomically upgrades a plugin from `.fsba` bytes.
@@ -2541,7 +2583,7 @@ impl PluginManager {
         let (stop_tx, mut stop_rx) = watch::channel(false);
         let mgr = Arc::clone(self);
         tokio::spawn(async move {
-            let mut last_mtimes: BTreeMap<String, (Option<SystemTime>, Option<SystemTime>)> = BTreeMap::new();
+            let mut last_fingerprints: BTreeMap<String, [u8; 32]> = BTreeMap::new();
             let mut ticker = tokio::time::interval(interval);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
@@ -2564,7 +2606,7 @@ impl PluginManager {
                         .collect()
                 };
                 if dirs.is_empty() {
-                    last_mtimes.clear();
+                    last_fingerprints.clear();
                     // Park with zero polling wakeups until a dev directory is mounted.
                     tokio::select! {
                         changed = stop_rx.changed() => {
@@ -2577,22 +2619,19 @@ impl PluginManager {
                     continue;
                 }
                 let live_ids: BTreeSet<String> = dirs.iter().map(|(id, _)| id.clone()).collect();
-                last_mtimes.retain(|id, _| live_ids.contains(id));
+                last_fingerprints.retain(|id, _| live_ids.contains(id));
 
-                let snapshot_prev = last_mtimes.clone();
+                let snapshot_prev = last_fingerprints.clone();
                 let mgr_bg = Arc::clone(&mgr);
                 let updated = tokio::task::spawn_blocking(move || {
                     let mut next = snapshot_prev;
                     for (id, dir) in dirs {
-                        let pair = (
-                            std::fs::metadata(dir.join("manifest.json")).and_then(|m| m.modified()).ok(),
-                            std::fs::metadata(dir.join("backend.wasm")).and_then(|m| m.modified()).ok(),
-                        );
+                        let fp = crate::package::fingerprint_dev_dir(&dir);
                         let changed = match next.get(&id) {
-                            Some(prev) => *prev != pair,
+                            Some(prev) => *prev != fp,
                             None => false,
                         };
-                        next.insert(id.clone(), pair);
+                        next.insert(id.clone(), fp);
                         if changed {
                             let _ = mgr_bg.reload(&id, "en");
                         }
@@ -2601,7 +2640,7 @@ impl PluginManager {
                 })
                 .await;
                 if let Ok(next) = updated {
-                    last_mtimes = next;
+                    last_fingerprints = next;
                 }
             }
         });
@@ -2639,6 +2678,9 @@ fn preview_of(pkg: &LoadedPackage, locale: &str) -> PackagePreview {
         description: pkg.manifest.description_for(locale),
         glyph: pkg.manifest.glyph.clone(),
         tone: pkg.manifest.tone.clone(),
+        icon: pkg.manifest.icon.clone(),
+        icon_bytes: pkg.icon_bytes.clone(),
+        icon_mime: pkg.icon_mime.clone(),
         permissions: pkg.manifest.permissions.clone(),
         exec_allow: pkg.manifest.exec_allow.clone(),
         os: pkg.manifest.os.clone(),
@@ -2820,7 +2862,7 @@ mod archive_safety_tests {
             &["uname".to_string(), "lsblk".to_string()],
         );
         assert_eq!(dropped, vec!["status"]);
-        assert_eq!(CACHED_META_SCHEMA_VERSION, 2);
+        assert_eq!(CACHED_META_SCHEMA_VERSION, 3);
     }
 
     #[test]
