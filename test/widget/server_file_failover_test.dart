@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,18 +9,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
+import 'package:server_box/data/file/transfer.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/terminal/shell_pin.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/file/file_browser.dart';
 import 'package:server_box/view/page/file/send_to.dart';
 import 'package:server_box/view/page/file/server_file.dart';
+import 'package:server_box/view/page/file/server_file_actions.dart';
 import 'package:server_box/view/page/file/sftp.dart';
+import 'package:server_box/view/page/routes.dart';
+import 'package:server_box/view/page/ssh/page/args.dart';
 
 import '../helpers/fake_agent_health.dart';
 import '../helpers/route_fixture.dart';
@@ -39,6 +49,38 @@ class _TestServerNotifier extends ServerNotifier {
   Future<SSHClient> ensureShellClient({VoidCallback? onSshDial}) {
     shellDials++;
     return Future.error(const SocketException('ssh unreachable'));
+  }
+}
+
+class _Handle implements FileBrowserHandle {
+  _Handle(this.path);
+
+  @override
+  String path;
+
+  @override
+  FileBackend get backend => throw UnimplementedError();
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<void> goTo(String path) async {}
+}
+
+/// Keeps what is queued and runs none of it.
+class _Queue extends FileTransferNotifier {
+  final jobs = <FileTransfer>[];
+
+  @override
+  int add(
+    FileTransfer job, {
+    Completer<bool>? completer,
+    FileBackend Function(FileRef ref)? backendFactory,
+  }) {
+    jobs.add(job);
+    completer?.complete(false);
+    return jobs.length;
   }
 }
 
@@ -121,12 +163,14 @@ void main() {
     required ServerState initialState,
     required _TestServerNotifier notifier,
     MonitorFileCapabilitiesProbe? probe,
+    FileTransferNotifier Function()? queue,
   }) async {
     late ProviderContainer container;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           serverProvider(initialState.spi.id).overrideWith(() => notifier),
+          if (queue != null) fileTransferProvider.overrideWith(queue),
         ],
         child: MaterialApp(
           locale: const Locale('en'),
@@ -283,6 +327,138 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     },
   );
+
+  group("a Monitor's files", () {
+    late List<SshPageArgs> terminals;
+    late Future<String?> Function() pickLocal;
+    late _Queue queue;
+
+    setUp(() {
+      terminals = [];
+      queue = _Queue();
+      pickLocal = () async => null;
+      AppRoutes.register(
+        openSsh: (_, args) async => terminals.add(args),
+        openLocalFiles: (_, _) => pickLocal(),
+        openServerFiles: (_, _) async => null,
+      );
+    });
+
+    Future<ServerFileActions> open(WidgetTester tester, {bool windows = false}) async {
+      final spi = dualSpi(
+        preferred: ServerTransport.monitorHttp,
+        id: 'monitor-actions-$windows',
+      );
+      final initial = ServerState(
+        spi: spi,
+        status: InitStatus.status
+          ..system = windows ? SystemType.windows : SystemType.linux,
+        conn: ServerConn.finished,
+        agentAccess: MonitorAccess.granted,
+        activeTransport: ServerTransport.monitorHttp,
+      );
+      await pumpPage(
+        tester,
+        initialState: initial,
+        notifier: _TestServerNotifier(initial),
+        queue: () => queue,
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      final element = find.byType(FileBrowserPage).evaluate().single;
+      ServerFileActions? found;
+      element.visitAncestorElements((e) {
+        if (e is StatefulElement && e.state is ServerFileActions) {
+          found = e.state as ServerFileActions;
+        }
+        return found == null;
+      });
+      return found!;
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    FileBrowserHandle handle() => _Handle('/srv');
+    const archive = FileEntry(name: 'a.tar.gz', kind: FileKind.file);
+    const conf = FileEntry(name: 'a.conf', kind: FileKind.file);
+    List<String> texts(List<ContextMenuAction> actions) =>
+        [for (final a in actions) a.text];
+
+    testWidgets('offer what SSH ones do', (tester) async {
+      final page = await open(tester);
+      expect(
+        texts(page.serverEntryActions(handle(), archive, '/srv/a.tar.gz')),
+        [libL10n.edit, libL10n.download, libL10n.decompress],
+      );
+      expect(
+        texts(page.serverEntryActions(handle(), conf, '/srv/a.conf')),
+        [libL10n.edit, libL10n.download],
+      );
+      expect(texts(page.serverCreateActions(handle())), [libL10n.upload]);
+      await close(tester);
+    });
+
+    testWidgets('open in the terminal editor when one is set', (tester) async {
+      Stores.setting.sftpEditor.put('vim');
+      final page = await open(tester);
+      await page.openServerFile(handle(), conf, '/srv/a.conf', forceEditor: false);
+      expect(terminals.single.initCmd, "vim '/srv/a.conf'");
+      expect(terminals.single.initCmdSudo, isFalse);
+      // On what listed the file, whatever route the server is on by then.
+      expect(terminals.single.pin, isA<MonitorShellPin>());
+
+      // Typed into a shell, a newline is Enter.
+      await page.openServerFile(handle(), conf, '/srv/a\nb', forceEditor: true);
+      expect(terminals, hasLength(1));
+      await tester.pump(const Duration(seconds: 5));
+      await close(tester);
+    });
+
+    testWidgets('are uploaded to the directory shown when asked', (tester) async {
+      final page = await open(tester);
+      final shown = _Handle('/srv');
+      pickLocal = () async {
+        // The listing moved on while the picker was open.
+        shown.path = '/etc';
+        return '/tmp/new.conf';
+      };
+      final done = page.uploadInto(shown);
+      // The first frame only starts the sheet's way in.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text(libL10n.inner));
+      // It answers once it is gone.
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      for (var i = 0; i < 40 && queue.jobs.isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final to = queue.jobs.single.to as MonitorFileRef;
+      expect(to.path, '/srv/new.conf');
+      expect(to.pinnedNodeId, isNotNull);
+      expect(queue.jobs.single.replace, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      await done;
+      await close(tester);
+      // The agent's client is kept a while for the next one to ask.
+      await tester.pump(const Duration(minutes: 2));
+    });
+
+    testWidgets('are not unpacked where there is no POSIX shell', (tester) async {
+      final page = await open(tester, windows: true);
+      expect(
+        texts(page.serverEntryActions(handle(), archive, '/srv/a.tar.gz')),
+        [libL10n.edit, libL10n.download],
+      );
+      await close(tester);
+    });
+  });
 
   testWidgets(
     'serverFileRef selects MonitorFileRef when Monitor leads or activeTransport failed over to Monitor',

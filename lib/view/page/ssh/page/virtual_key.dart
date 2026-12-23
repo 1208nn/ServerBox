@@ -160,6 +160,7 @@ extension _VirtualKey on SSHPageState {
   void _initVirtKeys() {
     _virtKeysList.clear();
     _virtKeysUnavailable.clear();
+    _virtKeysUser = _sess.connectedUser;
     final disabled = Stores.setting.sshVirtKeysDisabled.fetch().toSet();
     // What the user hid is left out; what this session cannot do is drawn
     // disabled in its place, so the strip is laid out the same on every
@@ -198,7 +199,7 @@ extension _VirtualKey on SSHPageState {
           widget.args.source,
           shellUsesAgent: shellUsesAgent,
           supportsTmux: supportsTmux,
-          connectedSshUser: _sess.connectedSshUser,
+          connectedUser: _sess.connectedUser,
         ),
       ),
     );

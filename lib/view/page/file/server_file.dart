@@ -25,12 +25,15 @@ import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/terminal/shell_pin.dart';
 import 'package:server_box/view/page/file/download.dart';
 import 'package:server_box/view/page/file/file_browser.dart';
 import 'package:server_box/view/page/file/file_edit.dart';
 import 'package:server_box/view/page/file/send_to.dart';
+import 'package:server_box/view/page/file/server_file_actions.dart';
 import 'package:server_box/view/page/file/sftp.dart';
 import 'package:server_box/view/page/file/show_transfers.dart';
+import 'package:server_box/view/page/file/upload.dart';
 
 export 'package:server_box/view/page/file/args.dart' show ServerFilePageArgs;
 
@@ -627,8 +630,10 @@ class _LocalServerFilePage extends StatelessWidget {
 ///
 /// Thin next to [SftpPage] because there is less to be peculiar about: the
 /// agent runs as one account with no way to ask for another, so there is no
-/// sudo; it has no shell to unpack an archive in; and a transfer is the same
-/// `FileTransfer` every other pair uses.
+/// sudo (TODO: escalate through the agent's own root script), and a transfer
+/// is the same `FileTransfer` every other pair uses. What else a server's
+/// files offer is [ServerFileActions].
+///
 /// [MonitorFileBackend] that records which route node and snapshot served each
 /// listed path (so displayed-listing pinning ignores autocomplete requests) and
 /// optionally hands off to another transport when its very first directory
@@ -732,7 +737,8 @@ class _MonitorFilePage extends ConsumerStatefulWidget {
   ConsumerState<_MonitorFilePage> createState() => _MonitorFilePageState();
 }
 
-class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
+class _MonitorFilePageState extends ConsumerState<_MonitorFilePage>
+    with ServerFileActions<_MonitorFilePage> {
   late final _BrowserMonitorBackend _backend;
   String? _displayedNodeId;
   RouteGraph? _displayedGraph;
@@ -854,35 +860,64 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         actionsSink: widget.args.actionsSink,
         onPathChanged: _onPathChanged,
         extraActions: (_) => [transfersBarAction(context)],
-        refOf: (path) => (_displayedNodeId != null && _displayedGraph != null)
-            ? MonitorFileRef.fromGraph(
-                _spi,
-                path,
-                routeGraph: _displayedGraph!,
-                pinnedNodeId: _displayedNodeId,
-              )
-            : MonitorFileRef.forServer(
-                _spi,
-                path,
-                pinnedNodeId: _displayedNodeId,
-              ),
+        createActions: serverCreateActions,
+        entryActions: serverEntryActions,
+        refOf: serverRefOf,
         onOpenFile: (handle, entry, path) =>
-            _open(handle, entry, path, forceEditor: false),
-        entryActions: (handle, entry, path) => [
-          if (!entry.isDir)
-            ContextMenuAction(
-              icon: Icons.edit,
-              text: libL10n.edit,
-              onTap: () => _open(handle, entry, path, forceEditor: true),
-            ),
-        ],
+            openServerFile(handle, entry, path, forceEditor: false),
       ),
     );
   }
 
+  @override
+  Spi get fileServer => _spi;
+
+  @override
+  ShellPin get shellPin =>
+      MonitorShellPin(nodeId: _displayedNodeId, graph: _displayedGraph);
+
+  @override
+  FileRef serverRefOf(String path) =>
+      (_displayedNodeId != null && _displayedGraph != null)
+      ? MonitorFileRef.fromGraph(
+          _spi,
+          path,
+          routeGraph: _displayedGraph!,
+          pinnedNodeId: _displayedNodeId,
+        )
+      : MonitorFileRef.forServer(_spi, path, pinnedNodeId: _displayedNodeId);
+
+  @override
+  Future<void> uploadInto(FileBrowserHandle handle) async {
+    // Where the file goes is what was on screen when it was asked for: while
+    // the picker is open the listing can move to another directory, or answer
+    // from another route.
+    final dir = serverRefOf(handle.path);
+    if (dir is! MonitorFileRef) return;
+    final local = await pickLocalFile(context);
+    if (local == null || !mounted) return;
+    final target = MonitorFileBackend.forRef(dir);
+    final List<Future<bool>> ends;
+    try {
+      ends = await queueUploads(
+        context,
+        ref,
+        backend: target,
+        dir: dir,
+        paths: [local],
+      );
+    } finally {
+      target.close().ignore();
+    }
+    if ((await Future.wait(ends)).contains(true) && mounted) {
+      await handle.refresh();
+    }
+  }
+
   /// Previews or edits a server file over the agent, falling back to a chunked
   /// remote viewer when the file exceeds the local staging threshold.
-  Future<void> _open(
+  @override
+  Future<void> openInApp(
     FileBrowserHandle handle,
     FileEntry entry,
     String path, {

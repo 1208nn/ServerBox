@@ -259,7 +259,8 @@ class SSHPageState extends ConsumerState<SSHPage>
       widget.args.session ??
       (TerminalSession(source: widget.args.source)
         ..reenter = widget.args.reenter ? widget.args.initCmd : null
-        ..answersSudo = widget.args.initCmdSudo);
+        ..answersSudo = widget.args.initCmdSudo
+        ..pin = widget.args.pin);
 
   late final TmuxPageController _tmuxPageController = TmuxPageController(
     session: _sess,
@@ -351,6 +352,9 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// disabled in their place rather than left out: a key left out moved every
   /// one after it, and the last row came up a key short of the others.
   final Set<VirtualKey> _virtKeysUnavailable = {};
+
+  /// The session's account [_virtKeysUnavailable] was worked out for.
+  String? _virtKeysUser;
   late final _termKey =
       widget.args.terminalKey ?? GlobalKey<TerminalViewState>();
 
@@ -616,6 +620,7 @@ class SSHPageState extends ConsumerState<SSHPage>
       _sess.removeTypedListener(announcer.onTyped);
       announcer.dispose();
     }
+    _sess.titleMeta.removeListener(_onSessionMeta);
     _virtKeyLongPressTimer?.cancel();
     final introListener = _introVisibilityListener;
     if (introListener != null) {
@@ -714,6 +719,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     // Computed after `_sess.adopt` so adopted backends (SSH/Mosh/Monitor) are
     // reflected on the first frame without waiting for settings changes.
     _reloadVirtKeys();
+    _sess.titleMeta.addListener(_onSessionMeta);
     _sess.onForegroundDone = _foregroundDoneHandler;
     _sess.onSwitched = _followBottom;
     _sess.onMoshWriteError = _onMoshWriteError;
@@ -1371,7 +1377,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     final canSudo = VirtualKey.sudo.worksOn(
       widget.args.source,
       shellUsesAgent: shellUsesAgent,
-      connectedSshUser: _sess.connectedSshUser,
+      connectedUser: _sess.connectedUser,
     );
     return [
       if (widget.args.detachInput != null)
@@ -1805,6 +1811,12 @@ class SSHPageState extends ConsumerState<SSHPage>
     _visibilityListener = null;
   }
 
+  /// The sudo key follows the account of the shell typed into, which a
+  /// Monitor names only once that shell is open.
+  void _onSessionMeta() {
+    if (_virtKeysUser != _sess.connectedUser) _handleVirtKeySettingsChanged();
+  }
+
   void _handleVirtKeySettingsChanged() {
     if (!mounted) return;
     _reloadVirtKeys();
@@ -1831,20 +1843,29 @@ class SSHPageState extends ConsumerState<SSHPage>
     }
     if (!stillFor()) return;
 
-    final String? password;
+    String? password;
     try {
-      password = await SudoPassword.resolveForTerminal(spi);
+      password = await SudoPassword.resolveForTerminal(
+        spi,
+        shellUsesAgent: _sess.backend is MonitorShellBackend,
+        account: _sess.connectedUser,
+      );
     } catch (e, s) {
       Loggers.app.warning('Reading the saved sudo password', e, s);
       if (mounted) Toast.error(libL10n.fail);
       return;
     }
-    if (password == null || password.isEmpty) {
-      if (!mounted) return;
-      Toast.show(libL10n.empty);
-      return;
-    }
     if (!stillFor()) return;
+    if (password == null) {
+      // Not kept for the session: nothing here learns whether sudo took it, and
+      // a mistyped one would be typed again at every prompt after.
+      password = await context.showPwdSheet(
+        title: libL10n.sudoPassword,
+        label: _sess.connectedUser,
+        remember: false,
+      );
+      if (password == null || password.isEmpty || !stillFor()) return;
+    }
 
     bool detected = false;
     const delays = [0, 100, 200, 400, 800, 1600];
