@@ -120,8 +120,45 @@ fn small_commands() {
     assert_eq!(parse_home("lk:x:1000:1000::relative:/bin/sh"), None);
     assert_eq!(fallback_home("root"), "/root");
     assert_eq!(extract_command("/x/a.tar.gz").as_deref(), Some("tar zxvf '/x/a.tar.gz'"));
-    assert_eq!(extract_command("a.gz").as_deref(), Some("gunzip 'a.gz'"));
+    assert_eq!(extract_command("a.gz").as_deref(), Some("gunzip './a.gz'"));
+    assert_eq!(extract_command("attacker.example:a.tar.gz").as_deref(), Some("tar zxvf './attacker.example:a.tar.gz'"));
+    assert_eq!(extract_command("@list.7z").as_deref(), Some("7za x './@list.7z'"));
+    assert_eq!(extract_command("/home/u/[photos]/a.zip").as_deref(), Some("unzip '/home/u/[photos]/a.zip'"));
+    assert_eq!(extract_command("a]1.zip").as_deref(), Some("unzip './a]1.zip'"));
+    assert_eq!(extract_command(r"a\b.zip").as_deref(), Some(r"unzip './a\b.zip'"));
+    let a_zip = extract_command("a[1]?.zip").unwrap();
+    assert!(a_zip.starts_with("sh -c "), "{a_zip}");
+    assert!(a_zip.contains("[ -r "), "{a_zip}");
+    assert!(a_zip.contains("./a[[]1][?].zip"), "{a_zip}");
+    assert!(a_zip.contains("./a[1]?.zip"), "{a_zip}");
+    let dir_wild_zip = extract_command(r"/home/u/[photos]/a[1]\b.zip").unwrap();
+    assert!(dir_wild_zip.starts_with("sh -c "), "{dir_wild_zip}");
+    assert!(dir_wild_zip.contains("[ -r "), "{dir_wild_zip}");
+    assert!(dir_wild_zip.contains(r"/home/u/[photos]/a[[]1]\\b.zip"), "{dir_wild_zip}");
+    assert!(dir_wild_zip.contains(r"/home/u/[photos]/a[1]\b.zip"), "{dir_wild_zip}");
+    let dir_slash_zip = extract_command(r"/home/u/[photos]/a\b.zip").unwrap();
+    assert!(dir_slash_zip.starts_with("sh -c "), "{dir_slash_zip}");
+    assert!(dir_slash_zip.contains(r"/home/u/[photos]/a\\b.zip"), "{dir_slash_zip}");
+    assert!(dir_slash_zip.contains(r"/home/u/[photos]/a\b.zip"), "{dir_slash_zip}");
+    // Backslash-escaped `[` in parent dir does not trigger Info-ZIP wildcard mode.
+    assert_eq!(
+        extract_command(r"/tmp/\[photos]/a\b.zip").as_deref(),
+        Some(r"unzip '/tmp/\[photos]/a\b.zip'"),
+    );
+    // Escaped backslash before `[` leaves `[` unescaped -> wildcard mode active.
+    let dir_escaped_bs = extract_command(r"/tmp/\\[photos]/a\b.zip").unwrap();
+    assert!(dir_escaped_bs.starts_with("sh -c "), "{dir_escaped_bs}");
+    assert!(dir_escaped_bs.contains(r"/tmp/\\[photos]/a\\b.zip"), "{dir_escaped_bs}");
+    // Basename escaped `[` stays literal; escaped `\` before `[` enters wildcard mode.
+    assert_eq!(extract_command(r"a\[1].zip").as_deref(), Some(r"unzip './a\[1].zip'"));
+    let base_escaped_bs = extract_command(r"a\\[1].zip").unwrap();
+    assert!(base_escaped_bs.starts_with("sh -c "), "{base_escaped_bs}");
+    assert!(base_escaped_bs.contains(r"./a\\\\[[]1].zip"), "{base_escaped_bs}");
+    assert_eq!(extract_command("bad\x03.tar.gz"), None);
     assert_eq!(extract_command("a.txt"), None);
+    assert_eq!(in_dir_command("-", "ls"), "cd -- './-' && ls");
+    assert_eq!(write_base64_command("YQ==", "-a"), "printf '%s' 'YQ==' | base64 -d | tee -- './-a' > /dev/null");
+    assert_eq!(write_base64_command("YQ==", "-"), "printf '%s' 'YQ==' | base64 -d | tee -- './-' > /dev/null");
     assert_eq!(scp_sink_command("/a b"), "scp -t '/a b'");
 }
 

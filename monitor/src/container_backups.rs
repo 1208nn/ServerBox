@@ -30,6 +30,29 @@ use crate::stacks::Refusal;
 use crate::stacks::job::{Job, JobKind, JobState};
 
 const META: &str = "meta.json";
+const MAX_META_BYTES: u64 = 4 << 20;
+
+fn read_meta_file(dir: &Path) -> Option<Meta> {
+    use std::io::Read;
+    let meta_path = dir.join(META);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = opts.open(&meta_path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_META_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_META_BYTES {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
 
 /// A backup's directory name: `<date>-<time>-<label>`.
 pub fn valid_id(id: &str) -> bool {
@@ -169,8 +192,26 @@ impl ContainerBackups {
             .into_iter()
             .flatten()
             .flatten()
-            .filter_map(|e| std::fs::read(e.path().join(META)).ok())
-            .filter_map(|bytes| serde_json::from_slice(&bytes).ok())
+            .filter_map(|e| {
+                // Reject symlinks and non-directories without following links.
+                let ft = e.file_type().ok()?;
+                if !ft.is_dir() {
+                    return None;
+                }
+                let dir_name = e.file_name().to_str()?.to_owned();
+                if !valid_id(&dir_name) {
+                    return None;
+                }
+                let meta = read_meta_file(&e.path())?;
+                if meta.id != dir_name {
+                    tracing::warn!(
+                        "container backup: ignoring meta.json in {dir_name} with mismatched id {}",
+                        meta.id
+                    );
+                    return None;
+                }
+                Some(meta)
+            })
             .collect();
         out.sort_by(|a: &Meta, b: &Meta| b.id.cmp(&a.id));
         out
@@ -180,7 +221,13 @@ impl ContainerBackups {
         if !valid_id(id) {
             return None;
         }
-        serde_json::from_slice(&std::fs::read(self.dir(id).join(META)).ok()?).ok()
+        let dir = self.dir(id);
+        let dir_meta = std::fs::symlink_metadata(&dir).ok()?;
+        if !dir_meta.file_type().is_dir() {
+            return None;
+        }
+        let meta = read_meta_file(&dir)?;
+        (meta.id == id).then_some(meta)
     }
 
     pub fn remove(&self, id: &str) -> Result<(), Refusal> {
@@ -289,23 +336,30 @@ pub async fn back_up(
     if root != state.container_backups.default_root() && !root.is_dir() {
         return Err(refusal(409, "destinationMissing"));
     }
-    // Deduplicate and classify mounts once so the space estimate and the
-    // archive steps agree on exactly which mounts will be archived.
-    let shared_root = state.stacks.shared();
-    let mut planned_archives: Vec<(String, Mount)> = Vec::new();
-    let mut skipped = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for c in &containers {
-        for m in &c.mounts {
-            if !seen.insert(m.source().to_string()) {
-                continue;
-            }
-            match skip_reason(m, shared_root) {
-                Some(why) => skipped.push(Skipped { container: c.name.clone(), mount: m.clone(), why: why.into() }),
-                None => planned_archives.push((c.name.clone(), m.clone())),
+    // Deduplicate and classify mounts once on the blocking pool so the space
+    // estimate and archive steps agree on exactly which mounts are restorable.
+    let shared_root = state.stacks.shared().to_path_buf();
+    let containers_for_plan = containers.clone();
+    let state_for_plan = state.clone();
+    let (planned_archives, skipped) = blocking(move || {
+        let mut planned_archives: Vec<(String, Mount)> = Vec::new();
+        let mut skipped = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for c in &containers_for_plan {
+            for m in &c.mounts {
+                if !seen.insert(m.source().to_string()) {
+                    continue;
+                }
+                match skip_reason(m, &shared_root, &state_for_plan.remote_access.fs.roots) {
+                    Some(why) => skipped.push(Skipped { container: c.name.clone(), mount: m.clone(), why: why.into() }),
+                    None => planned_archives.push((c.name.clone(), m.clone())),
+                }
             }
         }
-    }
+        (planned_archives, skipped)
+    })
+    .await
+    .ok_or_else(|| refusal(500, "internal"))?;
     let mounts: Vec<&Mount> = planned_archives.iter().map(|(_, m)| m).collect();
     if let (Some(need), Some(free)) = (estimate(state, runtime, &mounts).await, free_bytes(state).await)
         && need > free
@@ -366,7 +420,17 @@ pub async fn back_up(
             for a in &mut meta.archives {
                 a.bytes = std::fs::metadata(dir.join(&a.file)).map(|m| m.len()).unwrap_or(0);
             }
-            let written = serde_json::to_vec_pretty(&meta).map_err(|e| e.to_string()).and_then(|bytes| std::fs::write(dir.join(META), bytes).map_err(|e| e.to_string()));
+            let written = serde_json::to_vec_pretty(&meta)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| {
+                    if bytes.len() as u64 > MAX_META_BYTES {
+                        return Err(format!(
+                            "{META} size {} exceeds limit {MAX_META_BYTES}",
+                            bytes.len()
+                        ));
+                    }
+                    std::fs::write(dir.join(META), bytes).map_err(|e| e.to_string())
+                });
             if let Err(e) = written {
                 result = Err(format!("writing {META}: {e}"));
             }
@@ -399,13 +463,39 @@ pub async fn restore(state: &Arc<AppState>, id: &str) -> Result<Arc<Job>, Refusa
     // in some runtimes.
     let present: Vec<Inspected> = present.into_iter().filter(|c| names.contains(&c.name)).collect();
     let running: Vec<String> = present.iter().filter(|c| c.running).map(|c| c.id.clone()).collect();
+    let meta_archives: Vec<(Mount, String)> = meta
+        .archives
+        .iter()
+        .filter(|a| !a.mount.is_system())
+        .map(|a| (a.mount.clone(), a.file.clone()))
+        .collect();
+    let state_for_check = state.clone();
+    let restore_archives = blocking(move || {
+        let mut out = Vec::with_capacity(meta_archives.len());
+        for (mount, file) in meta_archives {
+            if !valid_archive_file(&file) {
+                return Err(refusal(400, "invalidBackupMetadata"));
+            }
+            let Some(resolved_mount) = resolve_restore_mount(&mount, &state_for_check.remote_access.fs.roots) else {
+                return Err(refusal(400, "invalidBackupMetadata"));
+            };
+            out.push((resolved_mount, file));
+        }
+        Ok(out)
+    })
+    .await
+    .ok_or_else(|| refusal(500, "internal"))??;
     let job = backups.begin(JobKind::Restore)?;
     let dir = backups.dir(id).to_string_lossy().into_owned();
     let mut steps = Vec::new();
     if !running.is_empty() {
         steps.push(cb::lifecycle_command(runtime, &running, false));
     }
-    steps.extend(meta.archives.iter().filter(|a| !a.mount.is_system()).map(|a| cb::restore_command(runtime, &a.mount, &dir, &a.file)));
+    steps.extend(
+        restore_archives
+            .iter()
+            .map(|(mount, file)| cb::restore_command(runtime, mount, &dir, file)),
+    );
     let restart = (!running.is_empty()).then(|| cb::lifecycle_command(runtime, &running, true));
     audit(state, Outcome::Ok, format!("container backup {id} restore started")).await;
     let (state, job2, id) = (state.clone(), job.clone(), id.to_string());
@@ -489,28 +579,146 @@ pub async fn settings(db: &sqlx::SqlitePool) -> Settings {
     }
 }
 
+fn valid_archive_file(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.bytes().any(|b| b < 0x20 || b == 0x7f)
+}
+
+fn valid_volume_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    (1..=255).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes.iter().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
+fn is_symlink_path(source: &str) -> bool {
+    let trimmed = source.trim_end_matches('/');
+    let probe = if trimmed.is_empty() { "/" } else { trimmed };
+    std::fs::symlink_metadata(probe).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+fn resolve_restore_mount(mount: &Mount, fs_roots: &crate::core::fs_roots::FsRoots) -> Option<Mount> {
+    match mount {
+        Mount::Volume { name, destination } => {
+            valid_volume_name(name).then(|| Mount::Volume {
+                name: name.clone(),
+                destination: destination.clone(),
+            })
+        }
+        Mount::Bind { source, destination } => {
+            if source.is_empty()
+                || source.contains(':')
+                || source.contains('\\')
+                || source.bytes().any(|b| b < 0x20 || b == 0x7f)
+                || source.split('/').any(|s| s == ".." || s == ".")
+            {
+                return None;
+            }
+            let p = Path::new(source);
+            if !p.is_absolute() {
+                return None;
+            }
+            // Refuse bind targets that are symlinks (including dangling links
+            // and paths with a trailing `/` that would make `lstat` follow it).
+            if is_symlink_path(source) {
+                return None;
+            }
+            let resolved = fs_roots.resolve_new(source).ok()?;
+            fs_roots.check_mutable(&resolved).ok()?;
+            let resolved_str = resolved.to_str()?;
+            if resolved_str.contains(':')
+                || resolved_str.contains('\\')
+                || resolved_str.bytes().any(|b| b < 0x20 || b == 0x7f)
+            {
+                return None;
+            }
+            let canonical_mount = Mount::Bind {
+                source: resolved_str.to_owned(),
+                destination: destination.clone(),
+            };
+            if canonical_mount.is_system() {
+                return None;
+            }
+            Some(canonical_mount)
+        }
+    }
+}
+
 /// A folder backups may go to: absolute, there, and one this agent can write
 /// in (a disk mounted for it, `api::storage`'s Mount with its owner).
-fn destination_ok(path: &str) -> Result<PathBuf, Refusal> {
+fn destination_ok(
+    path: &str,
+    fs_roots: &crate::core::fs_roots::FsRoots,
+    active_destination: Option<&Path>,
+) -> Result<PathBuf, Refusal> {
     let p = Path::new(path);
-    if !p.is_absolute() || path.contains('\n') || path.split('/').any(|s| s == "..") {
+    if !p.is_absolute()
+        || path.contains(':')
+        || path.contains('\\')
+        || path.bytes().any(|b| b < 0x20 || b == 0x7f)
+        || path.split('/').any(|s| s == "..")
+    {
         return Err(refusal(400, "invalidDestination"));
     }
     if !p.is_dir() {
         return Err(refusal(400, "destinationMissing"));
     }
-    let dir = p.join(BACKUP_DIR);
+    let canonical = fs_roots.resolve_existing(path).map_err(|_| refusal(400, "invalidDestination"))?;
+    if !canonical.is_dir() {
+        return Err(refusal(400, "destinationMissing"));
+    }
+    let dir_path = canonical.join(BACKUP_DIR);
+    // Refuse a symlinked backup folder on both initial selection and subsequent
+    // saves so first-save acceptance and retention updates stay consistent.
+    if std::fs::symlink_metadata(&dir_path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(refusal(400, "invalidDestination"));
+    }
+    let is_active = active_destination.is_some_and(|active| active == canonical);
+    let dir = if is_active {
+        // The active destination already has `canonical/BACKUP_DIR` protected
+        // at runtime by `use_destination`, so `check_mutable` / `resolve_new`
+        // would reject updates (such as changing `keep`) solely because of our
+        // own protection.
+        dir_path
+    } else {
+        if fs_roots.check_mutable(&canonical).is_err() {
+            return Err(refusal(400, "invalidDestination"));
+        }
+        let dir_text = dir_path.to_str().ok_or_else(|| refusal(400, "invalidDestination"))?;
+        let dir = fs_roots.resolve_new(dir_text).map_err(|_| refusal(400, "invalidDestination"))?;
+        if fs_roots.check_mutable(&dir).is_err() {
+            return Err(refusal(400, "invalidDestination"));
+        }
+        dir
+    };
     std::fs::create_dir_all(&dir).map_err(|_| refusal(400, "destinationNotWritable"))?;
     set_private(&dir);
     let probe = dir.join(".sbm-write-test");
     std::fs::write(&probe, b"").map_err(|_| refusal(400, "destinationNotWritable"))?;
     let _ = std::fs::remove_file(probe);
-    Ok(p.to_path_buf())
+    Ok(canonical)
 }
 
-pub async fn set_settings(state: &AppState, next: Settings) -> Result<Settings, Refusal> {
-    let destination = match next.destination.as_deref().filter(|d| !d.trim().is_empty()) {
-        Some(d) => Some(destination_ok(d.trim())?),
+pub async fn set_settings(state: &Arc<AppState>, next: Settings) -> Result<Settings, Refusal> {
+    let requested = next.destination.as_deref().map(str::trim).filter(|d| !d.is_empty()).map(str::to_owned);
+    let destination = match requested {
+        Some(d) => {
+            let state_for_check = state.clone();
+            let resolved = blocking(move || {
+                let active_root = state_for_check.container_backups.root();
+                let active_destination = (active_root != state_for_check.container_backups.default_root())
+                    .then(|| active_root.parent().and_then(|p| std::fs::canonicalize(p).ok()))
+                    .flatten();
+                destination_ok(&d, &state_for_check.remote_access.fs.roots, active_destination.as_deref())
+            })
+            .await
+            .ok_or_else(|| refusal(500, "internal"))??;
+            Some(resolved)
+        }
         None => None,
     };
     sqlx::query(
@@ -678,6 +886,10 @@ fn prune(backups: &ContainerBackups, label: &str, keep: u32) {
     let mut of: Vec<Meta> = backups.list().into_iter().filter(|m| m.label == label).collect();
     // Newest first already.
     for old in of.drain(..).skip(keep as usize) {
+        if !valid_id(&old.id) {
+            tracing::warn!("container backup: refusing to prune invalid id {}", old.id);
+            continue;
+        }
         if let Err(e) = std::fs::remove_dir_all(backups.dir(&old.id)) {
             tracing::warn!("container backup {}: removing past what is kept: {e}", old.id);
         }
@@ -731,13 +943,19 @@ async fn scheduled(state: &Arc<AppState>, s: &Schedule) -> Result<(), String> {
     }
 }
 
-fn skip_reason(mount: &Mount, shared_root: &Path) -> Option<&'static str> {
+fn skip_reason(
+    mount: &Mount,
+    shared_root: &Path,
+    fs_roots: &crate::core::fs_roots::FsRoots,
+) -> Option<&'static str> {
     if mount.is_system() {
         Some("system")
-    } else if matches!(mount, Mount::Bind { source, .. } if !Path::new(source).is_dir()) {
+    } else if matches!(mount, Mount::Bind { source, .. } if is_symlink_path(source) || !Path::new(source).is_dir()) {
         Some("notFolder")
     } else if matches!(mount, Mount::Bind { source, .. } if Path::new(source).starts_with(shared_root)) {
         Some("shared")
+    } else if resolve_restore_mount(mount, fs_roots).is_none() {
+        Some("system")
     } else {
         None
     }
@@ -807,5 +1025,130 @@ mod tests {
         assert_eq!(parse_du_sb_bytes("0\t/sbm-src\n"), Some(0));
         assert_eq!(parse_du_sb_bytes(""), None);
         assert_eq!(parse_du_sb_bytes("du: bad"), None);
+    }
+
+    #[test]
+    fn list_and_meta_reject_mismatched_ids_and_invalid_archive_or_destination() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("sbm.db");
+        let backups = ContainerBackups::new(Some(&db));
+        let valid = "20261011-013000-web";
+        let dir = backups.dir(valid);
+        std::fs::create_dir_all(&dir).unwrap();
+        let poisoned = Meta {
+            id: "../outside".into(),
+            label: "web".into(),
+            created_at: "2026-10-11T01:30:00Z".into(),
+            stopped: false,
+            containers: vec![],
+            archives: vec![],
+            skipped: vec![],
+        };
+        std::fs::write(dir.join(META), serde_json::to_vec(&poisoned).unwrap()).unwrap();
+        assert!(backups.list().is_empty());
+        assert!(backups.meta(valid).is_none());
+
+        assert!(valid_archive_file("m1.tar.gz"));
+        for bad in ["", ".", "..", "../m1.tar.gz", "a/b.tar.gz", r"a\b.tar.gz", "m1\n.tar.gz"] {
+            assert!(!valid_archive_file(bad), "{bad}");
+        }
+
+        let canon = std::fs::canonicalize(tmp.path()).unwrap();
+        let mut protected = crate::core::fs_roots::Protected::default();
+        protected.tree(&canon.join("secret"));
+        let roots = crate::core::fs_roots::FsRoots::from_canonical(vec![canon.clone()]).protecting(protected);
+
+        // Volume names like `.`, `..`, `~`, or `-x` must be rejected.
+        for bad_vol in [".", "..", "~", "-bad", "a/b", "a:b", ""] {
+            assert!(
+                resolve_restore_mount(
+                    &Mount::Volume { name: bad_vol.into(), destination: "/data".into() },
+                    &roots,
+                )
+                .is_none(),
+                "volume {bad_vol} must be rejected"
+            );
+        }
+        assert!(
+            resolve_restore_mount(
+                &Mount::Volume { name: "app_data-1.vol".into(), destination: "/data".into() },
+                &roots,
+            )
+            .is_some()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_destination_and_system_bind_checks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("sbm.db");
+        let backups = ContainerBackups::new(Some(&db));
+        let canon = std::fs::canonicalize(tmp.path()).unwrap();
+        let mut protected = crate::core::fs_roots::Protected::default();
+        protected.tree(&canon.join("secret"));
+        let roots = crate::core::fs_roots::FsRoots::from_canonical(vec![canon.clone()]).protecting(protected);
+        std::fs::create_dir_all(canon.join("secret")).unwrap();
+        assert!(destination_ok(canon.join("secret").to_str().unwrap(), &roots, None).is_err());
+        assert!(destination_ok("/tmp/bad:dir", &roots, None).is_err());
+        assert!(destination_ok(r"/tmp/bad\dir", &roots, None).is_err());
+
+        // Saving settings again for the already-active destination must still
+        // succeed (e.g. changing retention `keep`), while selecting its clean
+        // parent remains rejected solely by runtime protection.
+        let mnt = canon.join("mnt");
+        let disk = mnt.join("disk");
+        std::fs::create_dir_all(&disk).unwrap();
+        let saved = destination_ok(disk.to_str().unwrap(), &roots, None).unwrap();
+        backups.use_destination(Some(&saved));
+        assert!(destination_ok(disk.to_str().unwrap(), &roots, Some(&saved)).is_ok());
+        assert!(destination_ok(mnt.to_str().unwrap(), &roots, Some(&saved)).is_err());
+        backups.use_destination(None);
+
+        // A symlinked `serverbox-container-backups` folder must be rejected on
+        // first save as well as subsequent updates.
+        let sym_disk = mnt.join("sym_disk");
+        let target_dir = mnt.join("target_dir");
+        std::fs::create_dir_all(&sym_disk).unwrap();
+        std::fs::create_dir_all(&target_dir).unwrap();
+        std::os::unix::fs::symlink(&target_dir, sym_disk.join(BACKUP_DIR)).unwrap();
+        assert!(destination_ok(sym_disk.to_str().unwrap(), &roots, None).is_err());
+        assert!(destination_ok(sym_disk.to_str().unwrap(), &roots, Some(&sym_disk)).is_err());
+
+        // Symlinked bind sources (including trailing-slash paths) must be
+        // skipped at backup time so backups never store unrestorable mounts.
+        let sym_bind = mnt.join("sym_bind");
+        std::os::unix::fs::symlink(&target_dir, &sym_bind).unwrap();
+        for sym_path in [sym_bind.to_str().unwrap().to_owned(), format!("{}/", sym_bind.display())] {
+            assert_eq!(
+                skip_reason(
+                    &Mount::Bind { source: sym_path, destination: "/data".into() },
+                    &mnt.join("shared"),
+                    &roots,
+                ),
+                Some("notFolder"),
+            );
+        }
+        assert_eq!(
+            skip_reason(
+                &Mount::Bind { source: target_dir.to_str().unwrap().into(), destination: "/data".into() },
+                &mnt.join("shared"),
+                &roots,
+            ),
+            None,
+        );
+
+        // Non-canonical system paths like `//etc` and `/./etc` must be rejected.
+        let whole_roots = crate::core::fs_roots::FsRoots::whole_filesystem();
+        for bad_bind in ["//etc", "/./etc", "/etc"] {
+            assert!(
+                resolve_restore_mount(
+                    &Mount::Bind { source: bad_bind.into(), destination: "/data".into() },
+                    &whole_roots,
+                )
+                .is_none(),
+                "bind {bad_bind} must be rejected"
+            );
+        }
     }
 }
