@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
@@ -83,6 +84,10 @@ final class _RecordingDialHooks implements SshDialHooks {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // The binding answers every request 400; some of these make real ones.
+  HttpOverrides.global = null;
+
   setUp(openTestDb);
   tearDown(closeTestDb);
 
@@ -174,7 +179,8 @@ void main() {
         ),
         throwsA(isA<SshInteractionRequired>()),
       );
-      expect(unattended.needsUser, isTrue);
+      // Says nothing of the routes after it.
+      expect(unattended.needsUser, isFalse);
       expect(prompted, isFalse);
       expect(marker.existsSync(), isFalse);
     }, skip: Platform.isWindows);
@@ -407,6 +413,7 @@ Host serverbox-proxycommand-poc
       final unregister = container.read(serverLifecycleProvider).onRefresh(({
         Spi? spi,
         bool onlyFailed = false,
+        bool approveCommands = true,
       }) async {
         if (spi != null) refreshedIds.add(spi.id);
       });
@@ -718,6 +725,176 @@ Host serverbox-proxycommand-poc
       );
     });
 
+    group('an unapproved command beside another way in', () {
+      late ProviderContainer container;
+      late _RecordingDialHooks hooks;
+      late Map<String, bool> refreshed;
+
+      setUp(() {
+        container = ProviderContainer();
+        addTearDown(container.dispose);
+        refreshed = {};
+        addTearDown(
+          container.read(serverLifecycleProvider).onRefresh(({
+            Spi? spi,
+            bool onlyFailed = false,
+            bool approveCommands = true,
+          }) async {
+            if (spi != null) refreshed[spi.id] = approveCommands;
+          }),
+        );
+        hooks = _RecordingDialHooks();
+        final previous = SshDialHooks.current;
+        SshDialHooks.current = hooks;
+        addTearDown(() => SshDialHooks.current = previous);
+      });
+
+      /// A server reached through a command first, then as [direct] says.
+      Future<Spi> save({required bool direct}) async {
+        const cred = route.SshCredential(
+          id: 'c-x',
+          ownerServerId: 'x',
+          user: 'demo',
+        );
+        const cmd = CommandNode(
+          id: 'cmd-x',
+          ownerServerId: 'x',
+          command: 'nc %h %p',
+        );
+        const proxied = SshNode(
+          id: 'proxied-x',
+          ownerServerId: 'x',
+          host: '10.0.0.2',
+          credentialId: 'c-x',
+          via: 'cmd-x',
+        );
+        const plain = SshNode(
+          id: 'plain-x',
+          ownerServerId: 'x',
+          host: '10.0.0.1',
+          credentialId: 'c-x',
+        );
+        final spi = Spi(
+          id: 'x',
+          name: 'x',
+          routes: [
+            const ServerRoute(nodeId: 'proxied-x'),
+            if (direct) const ServerRoute(nodeId: 'plain-x'),
+          ],
+          dialMode: DialMode.sequential,
+        );
+        await container.read(serversProvider.notifier).save(
+          null,
+          spi,
+          ownedCredentials: [cred],
+          ownedNodes: [cmd, proxied, if (direct) plain],
+        );
+        return spi;
+      }
+
+      bool parked() =>
+          container.read(serversProvider).manualDisconnectedIds.contains('x');
+
+      test('is polled over that one, never asking', () async {
+        final spi = await save(direct: true);
+        expect(parked(), isFalse);
+        expect(refreshed, {'x': false});
+
+        // What failed is the way that was tried: polling goes on, where an
+        // approval nobody gave would end it.
+        await expectLater(
+          RouteDialService.dialSsh(spi, allowProxyCommandPrompt: false),
+          throwsA(isNot(isA<SshInteractionRequired>())),
+        );
+        expect(hooks.opened, ['']);
+        hooks.opened.clear();
+        final unattended = NonInteractiveSsh();
+        await expectLater(
+          RouteDialService.dialSsh(spi, unattended: unattended),
+          throwsA(isNot(isA<SshInteractionRequired>())),
+        );
+        expect(hooks.opened, ['']);
+        expect(unattended.needsUser, isFalse);
+      });
+
+      test('waits when there is no other', () async {
+        final spi = await save(direct: false);
+        expect(parked(), isTrue);
+        expect(refreshed, isEmpty);
+        await expectLater(
+          RouteDialService.dialSsh(spi, allowProxyCommandPrompt: false),
+          throwsA(isA<ProxyCommandApprovalRequiredException>()),
+        );
+        expect(hooks.opened, isEmpty);
+      });
+
+      test('a refresh after an edit may ask, but not to approve it', () async {
+        final spi = await save(direct: false);
+        var asked = 0;
+        final sheet = ProxyCommandSheet.show;
+        addTearDown(() => ProxyCommandSheet.show = sheet);
+        ProxyCommandSheet.show = (_, _) async {
+          asked++;
+          return false;
+        };
+        final notifier = container.read(serverProvider(spi.id).notifier);
+
+        // It shows it is connecting, and waits for the frame that does.
+        Future<void> refresh({required bool approveCommands}) {
+          final done = notifier.refresh(
+            interactive: true,
+            approveCommands: approveCommands,
+          );
+          SchedulerBinding.instance.handleBeginFrame(Duration.zero);
+          SchedulerBinding.instance.handleDrawFrame();
+          return done;
+        }
+
+        await refresh(approveCommands: false);
+        expect(asked, 0);
+        final err = container.read(serverProvider(spi.id)).status.err;
+        expect((err as SSHErr).cause, isA<ProxyCommandApprovalRequiredException>());
+
+        await refresh(approveCommands: true);
+        expect(asked, 1);
+        expect(hooks.opened, isEmpty);
+      });
+
+      test('goes on to the other transport, whose failure is the one told', () async {
+        const approval = ProxyCommandApprovalRequiredException('cmd-x', 'd');
+        const both = [ServerTransport.ssh, ServerTransport.monitorHttp];
+        final reached = await tryServerTransports<String>(
+          both,
+          run: (transport, {required hasNext}) async =>
+              transport == ServerTransport.ssh ? throw approval : 'agent',
+        );
+        expect(reached.value, 'agent');
+
+        const down = SocketException('agent down');
+        await expectLater(
+          tryServerTransports<String>(
+            both,
+            run: (transport, {required hasNext}) async =>
+                throw transport == ServerTransport.ssh ? approval : down,
+          ),
+          throwsA(same(down)),
+        );
+        // A person's refusal still ends it.
+        var tried = 0;
+        await expectLater(
+          tryServerTransports<String>(
+            both,
+            run: (transport, {required hasNext}) async {
+              tried++;
+              throw const ProxyCommandRejectedException();
+            },
+          ),
+          throwsA(isA<ProxyCommandRejectedException>()),
+        );
+        expect(tried, 1);
+      });
+    });
+
     test('approval-derived parking clears on route removal or approval while preserving manual disconnects', () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -726,6 +903,7 @@ Host serverbox-proxycommand-poc
       final unregister = container.read(serverLifecycleProvider).onRefresh(({
         Spi? spi,
         bool onlyFailed = false,
+        bool approveCommands = true,
       }) async {
         if (spi != null) refreshedIds.add(spi.id);
       });

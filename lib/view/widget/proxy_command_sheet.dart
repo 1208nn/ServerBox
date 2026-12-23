@@ -147,6 +147,37 @@ final class ProxyCommandListView extends StatelessWidget {
   }
 }
 
+/// [command] with what it would otherwise hide spelled out: the characters
+/// that are not drawn or that reorder the rest, and a run of blanks long enough
+/// to push the end of the command out of sight. What is approved here comes
+/// from a backup, a synced device or a config file, and runs as it is, not as
+/// it looks.
+@visibleForTesting
+String revealCommand(String command) => command
+    .replaceAllMapped(
+      _hiddenChars,
+      (m) {
+        final runes = m[0]!.runes;
+        final code = runes.first.toRadixString(16).toUpperCase().padLeft(4, '0');
+        final times = runes.length > 1 ? '\u00D7${runes.length}' : '';
+        return '\u27E8U+$code$times\u27E9';
+      },
+    )
+    .replaceAllMapped(
+      _longBlank,
+      // The line break stays: it ends a comment, and starts another command.
+      (m) => '${m[0]!.contains('\n') ? '\n' : ' '}'
+          '\u27E8\u2423\u00D7${m[0]!.length}\u27E9 ',
+    );
+
+/// Control and format characters, those Unicode says may be drawn as nothing,
+/// and the braille blank, a run of one as one match; bar the tab and newline, which show as blanks.
+final _hiddenChars = RegExp(
+  r'(?![\t\n])([\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800])\1*',
+  unicode: true,
+);
+final _longBlank = RegExp(r'\s{8,}');
+
 final class _CommandBlock extends StatelessWidget {
   const _CommandBlock({required this.command, required this.scheme});
 
@@ -164,7 +195,7 @@ final class _CommandBlock extends StatelessWidget {
         border: Border.all(color: Hairline.color(context)),
       ),
       child: SelectableText(
-        command,
+        revealCommand(command),
         style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
       ),
     );

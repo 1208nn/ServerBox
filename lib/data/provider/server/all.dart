@@ -145,7 +145,7 @@ class ServersNotifier extends _$ServersNotifier {
         var changed = false;
         for (final id in _approvalParkedIds.toList()) {
           final spi = newServers[id];
-          if (spi == null || !_reachesUnapprovedCommandNode(spi)) {
+          if (spi == null || !_awaitsCommandApproval(spi)) {
             _approvalParkedIds.remove(id);
             if (copy.remove(id)) changed = true;
           }
@@ -207,7 +207,7 @@ class ServersNotifier extends _$ServersNotifier {
   final _manualDisconnectGenerations = <String, int>{};
 
   /// Server IDs parked in `state.manualDisconnectedIds` solely because an
-  /// add/update/topology change left them reaching an unapproved `CommandNode`
+  /// add/update/topology change left them at an unapproved `CommandNode`
   /// (as opposed to an explicit user disconnect via [markManualDisconnected]).
   final _approvalParkedIds = <String>{};
 
@@ -240,7 +240,7 @@ class ServersNotifier extends _$ServersNotifier {
         _approvalParkedIds.remove(id);
         continue;
       }
-      if (!_reachesUnapprovedCommandNode(spi)) {
+      if (!_awaitsCommandApproval(spi)) {
         _approvalParkedIds.remove(id);
         if (nextManual.remove(id)) changed = true;
       }
@@ -670,21 +670,41 @@ class ServersNotifier extends _$ServersNotifier {
     }
   }
 
-  static bool _reachesUnapprovedCommandNode(Spi spi) {
+  /// Whether every way to [spi] runs a `ProxyCommand` nobody approved on this
+  /// device, so that nothing connects until someone does. With any other way
+  /// it is polled over that one ([DialFailureClass.unapprovedCommand]).
+  static bool _awaitsCommandApproval(Spi spi) {
     if (!getIt.isRegistered<NodeStore>()) return false;
+    final enabled = spi.routes.where((r) => r.enabled);
+    return enabled.isNotEmpty &&
+        enabled.every((r) => _runsUnapprovedCommand(r.nodeId));
+  }
+
+  /// Connects [spi] after it was added or changed: asking what the person has
+  /// to answer, except to approve a command, which waits until they connect it.
+  void _refreshChanged(Spi spi) {
+    final asksForCommand =
+        getIt.isRegistered<NodeStore>() &&
+        spi.routes.any((r) => r.enabled && _runsUnapprovedCommand(r.nodeId));
+    unawaited(
+      ref
+          .read(serverLifecycleProvider)
+          .requestRefresh(spi: spi, approveCommands: !asksForCommand),
+    );
+  }
+
+  /// Whether the way to [nodeId] runs an unapproved `ProxyCommand`.
+  static bool _runsUnapprovedCommand(String nodeId) {
     final seen = <String>{};
-    for (final r in spi.routes) {
-      if (!r.enabled) continue;
-      String? cur = r.nodeId;
-      while (cur != null && seen.add(cur)) {
-        final node = Stores.node.fetchOneRaw(cur);
-        if (node == null) break;
-        if (node is CommandNode &&
-            !ProxyCommandTrust.isApproved(node.id, node.command)) {
-          return true;
-        }
-        cur = node.via;
+    String? cur = nodeId;
+    while (cur != null && seen.add(cur)) {
+      final node = Stores.node.fetchOneRaw(cur);
+      if (node == null) return false;
+      if (node is CommandNode &&
+          !ProxyCommandTrust.isApproved(node.id, node.command)) {
+        return true;
       }
+      cur = node.via;
     }
     return false;
   }
@@ -694,7 +714,7 @@ class ServersNotifier extends _$ServersNotifier {
     List<String> newOrder, {
     bool autoRefresh = true,
   }) {
-    final unapproved = _reachesUnapprovedCommandNode(spi);
+    final unapproved = _awaitsCommandApproval(spi);
     final skipRefresh = !autoRefresh || unapproved;
     final newServers = Map<String, Spi>.from(state.servers)..[spi.id] = spi;
     final newTags = _calculateTags(newServers);
@@ -720,7 +740,7 @@ class ServersNotifier extends _$ServersNotifier {
       manualDisconnectedIds: newManualDisconnected,
     );
     if (!skipRefresh) {
-      unawaited(ref.read(serverLifecycleProvider).requestRefresh(spi: spi));
+      _refreshChanged(spi);
     }
   }
 
@@ -885,16 +905,16 @@ class ServersNotifier extends _$ServersNotifier {
         old.id != newSpi.id ||
         old.dialMode != newSpi.dialMode ||
         !listEquals(old.routes, newSpi.routes);
-    final newReachesUnapproved = _reachesUnapprovedCommandNode(newSpi);
-    if (shouldCheckUnapproved && newReachesUnapproved) {
+    final newAwaitsApproval = _awaitsCommandApproval(newSpi);
+    if (shouldCheckUnapproved && newAwaitsApproval) {
       _parkForApproval(newSpi.id, newManualDisconnected);
-    } else if (!newReachesUnapproved) {
+    } else if (!newAwaitsApproval) {
       _unparkIfApprovalDerived(newSpi.id, newManualDisconnected);
     }
     for (final sid in indirectIds) {
       final dep = newServers[sid];
       if (dep == null) continue;
-      if (_reachesUnapprovedCommandNode(dep)) {
+      if (_awaitsCommandApproval(dep)) {
         _parkForApproval(sid, newManualDisconnected);
       } else {
         _unparkIfApprovalDerived(sid, newManualDisconnected);
@@ -970,19 +990,17 @@ class ServersNotifier extends _$ServersNotifier {
       }
       TryLimiter.reset(newSpi.id);
       if (!newManualDisconnected.contains(newSpi.id) &&
-          !_reachesUnapprovedCommandNode(newSpi)) {
-        unawaited(
-          ref.read(serverLifecycleProvider).requestRefresh(spi: newSpi),
-        );
+          !_awaitsCommandApproval(newSpi)) {
+        _refreshChanged(newSpi);
       }
     }
     for (final sid in indirectIds) {
       final dep = newServers[sid];
       if (dep != null &&
           !newManualDisconnected.contains(sid) &&
-          !_reachesUnapprovedCommandNode(dep)) {
+          !_awaitsCommandApproval(dep)) {
         TryLimiter.reset(sid);
-        unawaited(ref.read(serverLifecycleProvider).requestRefresh(spi: dep));
+        _refreshChanged(dep);
       }
     }
   }
@@ -1231,7 +1249,7 @@ class ServersNotifier extends _$ServersNotifier {
     for (final sid in affectedIds) {
       final dep = newServers[sid];
       if (dep == null) continue;
-      if (_reachesUnapprovedCommandNode(dep)) {
+      if (_awaitsCommandApproval(dep)) {
         _parkForApproval(sid, newManualDisconnected);
       } else {
         _unparkIfApprovalDerived(sid, newManualDisconnected);
@@ -1260,9 +1278,9 @@ class ServersNotifier extends _$ServersNotifier {
       final dep = newServers[sid];
       if (dep != null &&
           !newManualDisconnected.contains(sid) &&
-          !_reachesUnapprovedCommandNode(dep)) {
+          !_awaitsCommandApproval(dep)) {
         TryLimiter.reset(sid);
-        unawaited(lifecycle.requestRefresh(spi: dep));
+        _refreshChanged(dep);
       }
     }
 
