@@ -2134,5 +2134,12 @@
   "sys": "Systeem",
   "idle": "Inactief",
   "linkedBmc": "Gekoppelde BMC",
-  "outOfBand": "Buiten de band"
+  "outOfBand": "Buiten de band",
+  "proxyCommandApprovalTitle": "ProxyCommand toestaan?",
+  "proxyCommandApprovalDesc": "\"{server}\" gebruikt een lokale ProxyCommand die vóór het verbinden op dit apparaat wordt uitgevoerd. Sta alleen opdrachten toe die je vertrouwt.",
+  "proxyCommandExpanded": "Uitgevouwen opdracht",
+  "proxyCommandImportTitle": "ProxyCommand controleren",
+  "proxyCommandImportDesc": "Sommige geïmporteerde hosts bevatten een lokale ProxyCommand. Voor de veiligheid worden ProxyCommand-items standaard weggelaten en niet automatisch uitgevoerd.",
+  "proxyCommandImportInclude": "ProxyCommand opnemen (vereist goedkeuring vóór de eerste verbinding)",
+  "proxyCommandRestoreNotice": "Deze back-up bevat {count} ProxyCommand(s). Ze worden niet automatisch uitgevoerd en vereisen goedkeuring vóór de eerste verbinding."
 }

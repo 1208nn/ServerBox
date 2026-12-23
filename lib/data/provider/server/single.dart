@@ -11,13 +11,16 @@ import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/dial_trace_exporter.dart';
+import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/decoder.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
+import 'package:server_box/core/ssh/proxy_command_trust.dart';
 import 'package:server_box/core/ssh/system_detector.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
@@ -214,6 +217,7 @@ mixin _ServerCore on _$ServerNotifier {
     required Duration timeout,
     SSHKeyboardInteractiveHandler? onKeyboardInteractive,
     bool? allowBrowserAuth,
+    bool? allowProxyCommandPrompt,
   });
   void recordActiveRoute(
     Spi spi,
@@ -403,6 +407,7 @@ class ServerNotifier extends _$ServerNotifier
     SSHKeyboardInteractiveHandler? onKeyboardInteractive,
     NonInteractiveSsh? unattended,
     bool? allowBrowserAuth,
+    bool? allowProxyCommandPrompt,
   }) async {
     if (_customSshClientFactory case final custom?) {
       final client = await custom(
@@ -418,20 +423,37 @@ class ServerNotifier extends _$ServerNotifier
         destination: null,
       );
     }
-    final conn = await RouteDialService.dialSsh(
-      spi,
-      preferNodeId: state.activeRouteNodeId,
-      timeout: timeout,
-      onKeyboardInteractive: onKeyboardInteractive,
-      unattended: unattended,
-      allowBrowserAuth: allowBrowserAuth,
-    );
-    return (
-      client: conn.client,
-      alreadyAuthenticated: true,
-      route: conn.route,
-      destination: conn.destination,
-    );
+    final dialCancel = DialCancel();
+    _activeSshDialCancels.add(dialCancel);
+    try {
+      final conn = await RouteDialService.dialSsh(
+        spi,
+        preferNodeId: state.activeRouteNodeId,
+        cancel: dialCancel,
+        timeout: timeout,
+        onKeyboardInteractive: onKeyboardInteractive,
+        unattended: unattended,
+        allowBrowserAuth: allowBrowserAuth,
+        allowProxyCommandPrompt: allowProxyCommandPrompt,
+      );
+      return (
+        client: conn.client,
+        alreadyAuthenticated: true,
+        route: conn.route,
+        destination: conn.destination,
+      );
+    } finally {
+      _activeSshDialCancels.remove(dialCancel);
+    }
+  }
+
+  final Set<DialCancel> _activeSshDialCancels = {};
+
+  void _cancelActiveSshDials() {
+    for (final cancel in _activeSshDialCancels.toList()) {
+      cancel.cancel();
+    }
+    _activeSshDialCancels.clear();
   }
 
   @override
@@ -455,6 +477,7 @@ class ServerNotifier extends _$ServerNotifier
       // [_isRefreshCurrent] — which compares this before reading `state`,
       // and reading `state` after disposal throws.
       _operationGeneration++;
+      _cancelActiveSshDials();
       unawaited(_disposePersistentShell());
       _closeMonitorSource();
       try {
@@ -749,6 +772,7 @@ class ServerNotifier extends _$ServerNotifier
     }
 
     _operationGeneration++;
+    _cancelActiveSshDials();
     _primaryCooldownUntil = null;
     _sshVerifiedAt = null;
     unawaited(_disposePersistentShell());
@@ -758,6 +782,7 @@ class ServerNotifier extends _$ServerNotifier
     _usePersistentShellForStatus = true;
     state = state.copyWith(
       spi: spi,
+      status: _copyStatus(state.status, err: null, setErr: true),
       client: null,
       clientViaHop: false,
       conn: ServerConn.disconnected,
@@ -895,9 +920,11 @@ class ServerNotifier extends _$ServerNotifier
   }
 
   void _closeMonitorSource() {
-    _openingMonitorSource = null;
-    _openingMonitorRoutes = null;
-    _openingMonitorDigest = null;
+    for (final cancel in _openingMonitorCancels.toList()) {
+      cancel.cancel();
+    }
+    _openingMonitorCancels.clear();
+    _openingMonitorSources.clear();
     _monitorSource?.close();
     _monitorSource = null;
     _lastCapabilitiesAt = null;
@@ -951,6 +978,7 @@ class ServerNotifier extends _$ServerNotifier
 
   void closeConnection() {
     _operationGeneration++;
+    _cancelActiveSshDials();
     _primaryCooldownUntil = null;
     _sshVerifiedAt = null;
     unawaited(_disposePersistentShell());
@@ -1213,7 +1241,10 @@ class ServerNotifier extends _$ServerNotifier
       operation: operation,
       hasFallback: hasFallback,
     ),
-    ServerTransport.monitorHttp => _refreshStatusMonitorHttp(operation),
+    ServerTransport.monitorHttp => _refreshStatusMonitorHttp(
+      operation,
+      interactive: interactive,
+    ),
     ServerTransport.local => Future.value(const _RefreshStopped()),
   };
 
@@ -1384,7 +1415,11 @@ class ServerNotifier extends _$ServerNotifier
         if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
           throw const ServerChangedConcurrently();
         }
-        final source = await _ensureMonitorSource(spi);
+        final source = await _ensureMonitorSource(
+          spi,
+          interactive: unattended == null,
+          unattended: unattended,
+        );
         if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
           throw const ServerChangedConcurrently();
         }
@@ -1511,6 +1546,9 @@ class ServerNotifier extends _$ServerNotifier
   Future<SSHClient> ensureShellClient({VoidCallback? onSshDial}) =>
       _ensureShellClient(onSshDial: onSshDial);
 
+  Future<SSHClient> ensureUnattendedShellClient() =>
+      _ensureShellClient(unattended: NonInteractiveSsh());
+
   Future<SSHClient> _ensureShellClient({
     VoidCallback? onSshDial,
     NonInteractiveSsh? unattended,
@@ -1617,8 +1655,9 @@ class ServerNotifier extends _$ServerNotifier
       if (isSshAuthCancelled(e)) Error.throwWithStackTrace(e, s);
       // A question only the person can answer is not a failed attempt: the
       // limiter would otherwise lock them out of their own server.
-      if (e is SshInteractionRequired || unattended?.needsUser == true) {
-        throw SshInteractionRequired();
+      if (e is SshInteractionRequired) Error.throwWithStackTrace(e, s);
+      if (unattended?.needsUser == true) {
+        throw const SshInteractionRequired();
       }
       TryLimiter.inc(_shellTryId);
       Loggers.app.warning('Connect shell for ${spi.name}', e, s);

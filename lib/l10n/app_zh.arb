@@ -2134,5 +2134,12 @@
   "sys": "系统",
   "idle": "空闲",
   "linkedBmc": "已关联 BMC",
-  "outOfBand": "带外管理"
+  "outOfBand": "带外管理",
+  "proxyCommandApprovalTitle": "允许运行 ProxyCommand？",
+  "proxyCommandApprovalDesc": "「{server}」配置了本地 ProxyCommand，连接前会在本机执行该命令。请仅允许你信任的命令。",
+  "proxyCommandExpanded": "展开后的命令",
+  "proxyCommandImportTitle": "审阅 ProxyCommand",
+  "proxyCommandImportDesc": "部分导入的主机包含本地 ProxyCommand。出于安全考虑，默认不导入 ProxyCommand，且不会自动执行。",
+  "proxyCommandImportInclude": "保留 ProxyCommand（首次连接前仍需审批）",
+  "proxyCommandRestoreNotice": "此备份包含 {count} 条 ProxyCommand，恢复后不会自动执行，首次连接前需要你确认批准。"
 }

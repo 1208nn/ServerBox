@@ -27,6 +27,7 @@ import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/ssh/proxy_command_socket.dart';
+import 'package:server_box/core/ssh/proxy_command_trust.dart';
 import 'package:server_box/core/ssh/proxy_socket.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
@@ -138,8 +139,12 @@ final class RouteDialContext {
     this.onKeyboardInteractive,
     this.onHostKeyAccepted,
     this.onHostKeyPrompt,
+    Map<String, String>? approvedProxyCommands,
+    this.onProxyCommandPrompt,
+    this.onProxyCommandApproved,
     this.unattended,
     this.allowBrowserAuth,
+    this.allowProxyCommandPrompt,
     this.browserSignInDeferred = false,
     this.cloudflareTokens = const {},
     PromptQueue? promptQueue,
@@ -149,6 +154,7 @@ final class RouteDialContext {
     this.returnHostKeyMismatchDirectly = true,
   }) : knownHostFingerprints =
            knownHostFingerprints ?? <String, String>{},
+       approvedProxyCommands = approvedProxyCommands ?? <String, String>{},
        promptQueue = promptQueue ?? PromptQueue.shared,
        sshHopPool = sshHopPool ?? sharedSshHopPool,
        monitorHopPool = monitorHopPool ?? sharedMonitorHopPool;
@@ -181,11 +187,18 @@ final class RouteDialContext {
   final SSHKeyboardInteractiveHandler? onKeyboardInteractive;
   final HostKeyPersistCallback? onHostKeyAccepted;
   final Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt;
+  final Map<String, String> approvedProxyCommands;
+  final Future<bool> Function(ProxyCommandPromptInfo info)? onProxyCommandPrompt;
+  final Future<void> Function(CommandNode node)? onProxyCommandApproved;
   final NonInteractiveSsh? unattended;
 
   /// Whether interactive browser authentication (e.g. Cloudflare Access login)
   /// is allowed during this dial. Defaults to `unattended == null`.
   final bool? allowBrowserAuth;
+
+  /// Whether interactive `ProxyCommand` approval prompts are allowed during
+  /// this dial. Defaults to `unattended == null`.
+  final bool? allowProxyCommandPrompt;
 
   /// Snapshotted device-local Cloudflare Access tokens (`normalizedHost -> appToken`)
   /// used in worker isolates where `CloudflareTokenStore` is unavailable.
@@ -197,6 +210,9 @@ final class RouteDialContext {
 
   bool get allowsInteractiveBrowserAuth =>
       !browserSignInDeferred && (allowBrowserAuth ?? (unattended == null));
+
+  bool get allowsInteractiveProxyCommandPrompt =>
+      allowProxyCommandPrompt ?? (unattended == null);
 
   /// This context for a race (see [browserSignInDeferred]).
   RouteDialContext deferringBrowserSignIn() =>
@@ -246,6 +262,26 @@ final class RouteDialContext {
     return false;
   }
 
+  /// Whether this dial may not prompt for an unapproved [CommandNode] on
+  /// [hop]'s `via` chain.
+  bool declinesProxyCommandPromptFor(Node hop) {
+    if (unattended != null || allowsInteractiveProxyCommandPrompt) return false;
+    final visited = <String>{};
+    Node? cur = hop;
+    while (cur != null && visited.add(cur.id)) {
+      if (cur is CommandNode &&
+          !ProxyCommandTrust.isApproved(
+            cur.id,
+            cur.command,
+            snapshot: approvedProxyCommands,
+          )) {
+        return true;
+      }
+      cur = cur.via == null ? null : nodesById[cur.via!];
+    }
+    return false;
+  }
+
   final PromptQueue promptQueue;
   final HopPool<SSHClient> sshHopPool;
   final HopPool<MonitorHttpClient> monitorHopPool;
@@ -278,8 +314,12 @@ final class RouteDialContext {
     onKeyboardInteractive: onKeyboardInteractive,
     onHostKeyAccepted: onHostKeyAccepted,
     onHostKeyPrompt: onHostKeyPrompt,
+    approvedProxyCommands: approvedProxyCommands,
+    onProxyCommandPrompt: onProxyCommandPrompt,
+    onProxyCommandApproved: onProxyCommandApproved,
     unattended: unattended,
     allowBrowserAuth: allowBrowserAuth,
+    allowProxyCommandPrompt: allowProxyCommandPrompt,
     browserSignInDeferred: browserSignInDeferred ?? this.browserSignInDeferred,
     cloudflareTokens: cloudflareTokens,
     promptQueue: promptQueue,
@@ -927,6 +967,60 @@ final class CommandNodeDialer implements NodeDialer {
     }
     cancel.throwIfCancelled();
 
+    if (!ProxyCommandTrust.isApproved(
+      node.id,
+      node.command,
+      snapshot: context.approvedProxyCommands,
+    )) {
+      if (!context.allowsInteractiveProxyCommandPrompt) {
+        context.unattended?.decline();
+        throw ProxyCommandApprovalRequiredException(
+          node.id,
+          ProxyCommandTrust.digestOf(node.command),
+        );
+      }
+      final resolved = expandCommand(node, next: next, context: context);
+      final endpoint = next.host.contains(':')
+          ? '[${next.host}]:${next.port}'
+          : '${next.host}:${next.port}';
+      final accepted = await context.promptQueue.add(() async {
+        if (ProxyCommandTrust.isApproved(
+          node.id,
+          node.command,
+          snapshot: context.approvedProxyCommands,
+        )) {
+          return true;
+        }
+        cancel.throwIfCancelled();
+        final info = ProxyCommandPromptInfo(
+          spi: context.spi,
+          node: node,
+          command: node.command,
+          resolvedCommand: resolved,
+          endpoint: next.user == null ? endpoint : '${next.user}@$endpoint',
+          cancel: cancel,
+        );
+        final ok = await (context.onProxyCommandPrompt ??
+            ProxyCommandTrust.showPrompt)(info);
+        cancel.throwIfCancelled();
+        if (ok) {
+          context.approvedProxyCommands[node.id] = ProxyCommandTrust.digestOf(
+            node.command,
+          );
+          if (context.onProxyCommandApproved case final persist?) {
+            await persist(node);
+          } else {
+            await ProxyCommandTrust.approve(node.id, node.command);
+          }
+        }
+        return ok;
+      }, cancel: cancel);
+      cancel.throwIfCancelled();
+      if (!accepted) {
+        throw const ProxyCommandRejectedException();
+      }
+    }
+
     if (SshDialHooks.current case final hooks?) {
       final server = next.hookServer ?? context.spi;
       final sock = await hooks.open(
@@ -1147,6 +1241,7 @@ final class SshHopDialer implements NodeDialer {
           identityFiles[route.SshCredential.identityFileRef(path, sshNode.id)],
       unattended: context.unattended != null,
       noBrowser: context.declinesBrowserSignInFor(node),
+      noProxyCommandPrompt: context.declinesProxyCommandPromptFor(node),
     );
 
     bool clientAlive(SSHClient c) => !c.isClosed;
@@ -1310,6 +1405,7 @@ final class MonitorHopDialer implements NodeDialer {
           identityFiles[route.SshCredential.identityFileRef(path, sshNode.id)],
       unattended: context.unattended != null,
       noBrowser: context.declinesBrowserSignInFor(node),
+      noProxyCommandPrompt: context.declinesProxyCommandPromptFor(node),
     );
 
     final HopLease<MonitorHttpClient> lease;

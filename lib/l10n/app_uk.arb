@@ -2134,5 +2134,12 @@
   "sys": "Система",
   "idle": "Простій",
   "linkedBmc": "Пов'язаний BMC",
-  "outOfBand": "Поза смугою"
+  "outOfBand": "Поза смугою",
+  "proxyCommandApprovalTitle": "Дозволити ProxyCommand?",
+  "proxyCommandApprovalDesc": "«{server}» використовує локальний ProxyCommand, що виконується на цьому пристрої перед підключенням. Дозволяйте лише довірені команди.",
+  "proxyCommandExpanded": "Розгорнута команда",
+  "proxyCommandImportTitle": "Перевірка ProxyCommand",
+  "proxyCommandImportDesc": "Деякі імпортовані хости містять локальний ProxyCommand. Задля безпеки записи ProxyCommand типово пропускаються і не запускаються автоматично.",
+  "proxyCommandImportInclude": "Включити ProxyCommand (потрібне підтвердження перед першим підключенням)",
+  "proxyCommandRestoreNotice": "Ця резервна копія містить {count} ProxyCommand. Вони не запускатимуться автоматично й вимагатимуть підтвердження перед першим підключенням."
 }

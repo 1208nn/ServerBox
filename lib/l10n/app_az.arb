@@ -2134,5 +2134,12 @@
   "sys": "Sistem",
   "idle": "Boşda",
   "linkedBmc": "Əlaqəli BMC",
-  "outOfBand": "Bantdan kənar"
+  "outOfBand": "Bantdan kənar",
+  "proxyCommandApprovalTitle": "ProxyCommand icazə verilsin?",
+  "proxyCommandApprovalDesc": "\"{server}\" qoşulmadan əvvəl bu cihazda işləyən yerli ProxyCommand istifadə edir. Yalnız etibar etdiyiniz əmrlərə icazə verin.",
+  "proxyCommandExpanded": "Genişləndirilmiş əmr",
+  "proxyCommandImportTitle": "ProxyCommand yoxlaması",
+  "proxyCommandImportDesc": "Bəzi idxal edilən hostlarda yerli ProxyCommand var. Təhlükəsizlik üçün ProxyCommand sətirləri standart olaraq daxil edilmir və avtomatik işə salınmır.",
+  "proxyCommandImportInclude": "ProxyCommand daxil et (ilk qoşulmadan əvvəl təsdiq tələb olunur)",
+  "proxyCommandRestoreNotice": "Bu ehtiyat nüsxədə {count} ProxyCommand var. Onlar avtomatik işə salınmayacaq və ilk qoşulmadan əvvəl təsdiqinizi tələb edəcək."
 }
