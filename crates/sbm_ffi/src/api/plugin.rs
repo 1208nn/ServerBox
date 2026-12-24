@@ -22,6 +22,7 @@ use sbm_app_runtime::probes::{
     ProbePlan, ProbeSource, compile_ssh_batch, monotonic_ms, parse_ssh_batch_output,
     read_files_local,
 };
+use sbm_app_runtime::revocation::Revocations;
 use sbm_app_runtime::runtime::{
     wit, AppError, AppHost, ExecOutput, ExportKind, ExportedMethod, InvokeError, StoreEntry,
     StoreUsage,
@@ -81,6 +82,10 @@ pub enum PluginBridgeError {
     BadSignature,
     ReservedPublisher,
     PublisherChanged,
+    /// Not signed with the key [publisher]'s installed plugins are.
+    PublisherKeyChanged { publisher: String },
+    /// ServerBox withdrew this version.
+    Revoked { reason: String },
     IdMismatch { expected: String, actual: String },
     CompileFailed { detail: String },
     NotFound { id: String },
@@ -133,6 +138,8 @@ impl From<ManagerError> for PluginBridgeError {
             ManagerError::Disabled(id) => Self::Disabled { id },
             ManagerError::IdMismatch { expected, actual } => Self::IdMismatch { expected, actual },
             ManagerError::PublisherChanged => Self::PublisherChanged,
+            ManagerError::PublisherKeyChanged { publisher } => Self::PublisherKeyChanged { publisher },
+            ManagerError::Revoked { reason } => Self::Revoked { reason },
             ManagerError::PermissionsChanged => Self::PermissionsChanged,
             ManagerError::Superseded(id) => Self::Superseded { id },
             ManagerError::Io(e) => Self::Io { detail: e.to_string() },
@@ -230,6 +237,8 @@ pub struct PluginPreview {
     pub os: Vec<String>,
     pub card_slot: Option<String>,
     pub signer: Option<String>,
+    /// Fingerprint of the publisher's own key, when it signed the package.
+    pub publisher_key: Option<String>,
     pub has_web_ui: bool,
 }
 
@@ -251,6 +260,7 @@ impl From<PackagePreview> for PluginPreview {
             os: p.os,
             card_slot: p.card_slot,
             signer: p.signer,
+            publisher_key: p.publisher_key,
             has_web_ui: p.has_web_ui,
         }
     }
@@ -419,10 +429,18 @@ pub struct PluginInfo {
     pub approved_permissions: Vec<String>,
     pub pending_permissions: Vec<String>,
     pub signer: Option<String>,
+    /// Fingerprint of the publisher's own key, when it signed the package.
+    pub publisher_key: Option<String>,
     pub wasm_digest: String,
     pub generation: u64,
     pub enabled: bool,
     pub tripped: Option<PluginTripped>,
+    /// Why ServerBox withdrew this version, when it did: it cannot be turned on.
+    pub revoked: Option<String>,
+    /// The version the last update replaced, which [`plugin_rollback`] puts back.
+    pub previous_version: Option<String>,
+    /// The version it was rolled back from: not installed again unless asked.
+    pub rolled_back_from: Option<String>,
     pub is_dev: bool,
     pub has_native_ui: bool,
     pub has_server_card: bool,
@@ -452,10 +470,14 @@ impl From<PluginSnapshot> for PluginInfo {
             approved_permissions: s.approved_permissions,
             pending_permissions: s.pending_permissions,
             signer: s.signer,
+            publisher_key: s.publisher_key,
             wasm_digest: s.wasm_digest,
             generation: s.generation,
             enabled: s.enabled,
             tripped: s.tripped.map(Into::into),
+            revoked: s.revoked,
+            previous_version: s.previous_version,
+            rolled_back_from: s.rolled_back_from,
             is_dev: s.is_dev,
             has_native_ui: s.has_native_ui,
             has_server_card: s.has_server_card,
@@ -1207,6 +1229,7 @@ pub struct PluginExpectedInstall {
 impl From<PluginExpectedInstall> for ExpectedInstallState {
     fn from(v: PluginExpectedInstall) -> Self {
         Self {
+            reg_id: None,
             generation: v.generation,
             version: v.version,
             wasm_digest: v.wasm_digest,
@@ -1292,10 +1315,51 @@ pub async fn plugin_mount_dev_dir(
 /// Atomically reloads [id] from disk; keeps the previous generation active if
 /// compilation or validation fails and never silently grants new permissions.
 pub async fn plugin_reload(id: String, locale: String) -> Result<PluginInfo, PluginBridgeError> {
+    replace_with(locale, move |mgr, locale| mgr.reload(&id, locale)).await
+}
+
+/// Takes in the official catalog's `revocations` ([raw], its JSON): turns off
+/// what it withdraws, whose ids are answered. One that is not signed by
+/// ServerBox, or no newer than the one in force, changes nothing.
+pub async fn plugin_set_revocations(raw: String) -> Result<Vec<String>, PluginBridgeError> {
     let mgr = get_manager().await?;
-    let mgr_reload = mgr.clone();
+    tokio::task::spawn_blocking(move || {
+        let list = Revocations::read(&raw).map_err(|e| match e {
+            "tooLarge" => PluginBridgeError::PackageTooLarge,
+            "malformed" => PluginBridgeError::InvalidArguments {
+                detail: "malformed revocations".to_string(),
+            },
+            _ => PluginBridgeError::BadSignature,
+        })?;
+        Ok(mgr.set_revocations(list)?)
+    })
+    .await
+    .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })?
+}
+
+/// Puts back the version the last update replaced, with what was approved for it.
+/// When [expected_version] is given, refuses with `Superseded` if the retained
+/// version changed in the meantime.
+pub async fn plugin_rollback(
+    id: String,
+    locale: String,
+    expected_version: Option<String>,
+) -> Result<PluginInfo, PluginBridgeError> {
+    replace_with(locale, move |mgr, locale| {
+        mgr.rollback_version(&id, expected_version.as_deref(), locale)
+    })
+    .await
+}
+
+/// Runs [replace] off the executor and answers the plugin, its hooks known.
+async fn replace_with(
+    locale: String,
+    replace: impl FnOnce(&PluginManager, &str) -> Result<PluginSnapshot, ManagerError> + Send + 'static,
+) -> Result<PluginInfo, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let mgr_replace = mgr.clone();
     let loc = locale.clone();
-    let snap = tokio::task::spawn_blocking(move || mgr_reload.reload(&id, &loc))
+    let snap = tokio::task::spawn_blocking(move || replace(&mgr_replace, &loc))
         .await
         .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
     if snap.has_hooks {
@@ -1331,9 +1395,9 @@ pub async fn plugin_approve_permissions(
     Ok(snap.into())
 }
 
-pub async fn plugin_set_enabled(id: String, enabled: bool) -> Result<(), PluginBridgeError> {
+pub async fn plugin_set_enabled(id: String, enabled: bool, locale: String) -> Result<(), PluginBridgeError> {
     let mgr = get_manager().await?;
-    tokio::task::spawn_blocking(move || mgr.set_enabled(&id, enabled))
+    tokio::task::spawn_blocking(move || mgr.set_enabled(&id, enabled, &locale))
         .await
         .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
     Ok(())

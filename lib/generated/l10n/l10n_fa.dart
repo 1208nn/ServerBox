@@ -6802,6 +6802,11 @@ class AppLocalizationsFa extends AppLocalizations {
   String get pluginReload => 'بارگذاری مجدد';
 
   @override
+  String pluginRollback(String version) {
+    return 'بازگشت به v$version';
+  }
+
+  @override
   String get pluginPermissions => 'مجوزها';
 
   @override
@@ -7083,6 +7088,16 @@ class AppLocalizationsFa extends AppLocalizations {
       'افزونه امضاشده نمی‌تواند با ناشر دیگری جایگزین شود';
 
   @override
+  String pluginErrPublisherKeyChanged(String publisher) {
+    return 'با کلید افزونه‌های نصب‌شدهٔ $publisher امضا نشده است. اگر $publisher واقعاً کلیدش را عوض کرده، ابتدا آن افزونه‌های نصب‌شده را حذف کنید.';
+  }
+
+  @override
+  String pluginPublisherKey(String key) {
+    return 'کلید ناشر $key';
+  }
+
+  @override
   String pluginErrIdMismatch(String actual, String expected) {
     return 'شناسه مانیفست `$actual` با `$expected` مطابقت ندارد';
   }
@@ -7105,6 +7120,11 @@ class AppLocalizationsFa extends AppLocalizations {
   @override
   String pluginTripped(String reason) {
     return 'پس از خطاهای پیاپی غیرفعال شد: $reason';
+  }
+
+  @override
+  String pluginRevoked(String reason) {
+    return 'ServerBox آن را مسدود کرده است: $reason';
   }
 
   @override

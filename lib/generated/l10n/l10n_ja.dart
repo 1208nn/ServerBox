@@ -6513,6 +6513,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get pluginReload => 'リロード';
 
   @override
+  String pluginRollback(String version) {
+    return 'v$version に戻す';
+  }
+
+  @override
   String get pluginPermissions => '権限';
 
   @override
@@ -6785,6 +6790,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get pluginErrPublisherChanged => '署名済みプラグインは別のパブリッシャーで置き換えられません';
 
   @override
+  String pluginErrPublisherKeyChanged(String publisher) {
+    return '$publisher のインストール済みプラグインと同じ鍵で署名されていません。$publisher が実際に鍵を変更した場合は、先にそれらのインストール済みプラグインを削除してください。';
+  }
+
+  @override
+  String pluginPublisherKey(String key) {
+    return '発行者の鍵 $key';
+  }
+
+  @override
   String pluginErrIdMismatch(String actual, String expected) {
     return 'マニフェスト ID `$actual` が `$expected` と一致しません';
   }
@@ -6807,6 +6822,11 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String pluginTripped(String reason) {
     return '失敗が続いたため無効になりました: $reason';
+  }
+
+  @override
+  String pluginRevoked(String reason) {
+    return 'ServerBox によりブロックされました: $reason';
   }
 
   @override

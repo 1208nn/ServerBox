@@ -242,6 +242,9 @@ impl Visit {
         let Ok(_slot) = self.state.apps.hook_slots.acquire().await else { return };
         let known = self.state.apps.hooks.locked().apps.get(&self.app_id).is_some_and(|a| a.kinds.is_some());
         if !known {
+            if !self.current() || self.state.apps.halted(&self.app_id) {
+                return;
+            }
             let kinds = if backend.has_hooks() {
                 backend.hooks_subscribed(&self.state, &self.app_id, self.epoch, cancel.clone()).await
             } else {
@@ -254,7 +257,7 @@ impl Visit {
         }
 
         for kind in self.update(|h| h.claim(&self.app_id, now)).unwrap_or_default() {
-            if !self.current() || self.state.apps.stopped(&self.app_id).is_some() {
+            if !self.current() || self.state.apps.halted(&self.app_id) {
                 return;
             }
             let Some(event) = event(kind) else { continue };
@@ -324,11 +327,12 @@ pub async fn sampled_at(state: &Arc<AppState>, ok: bool, now: Instant) {
     };
     let mut visits = JoinSet::new();
     for app_id in ids {
-        if state.apps.stopped(&app_id).is_some() || !state.apps.hooks.locked().begin_visit(&app_id, now) {
+        // Capture epoch BEFORE checking halted so a concurrent revocation or
+        // replacement invalidates this visit.
+        let epoch = state.apps.probe_app_epoch(&app_id);
+        if state.apps.halted(&app_id) || !state.apps.hooks.locked().begin_visit(&app_id, now) {
             continue;
         }
-        // Before the package is read: a replacement meanwhile ends the visit.
-        let epoch = state.apps.probe_app_epoch(&app_id);
         visits.spawn(Visit { state: state.clone(), app_id, epoch }.run(now));
     }
     while visits.join_next().await.is_some() {}

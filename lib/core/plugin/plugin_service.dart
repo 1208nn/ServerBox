@@ -211,6 +211,12 @@ abstract interface class PluginFfiAdapter {
     List<String>? reviewedHttpAllow,
   });
   Future<ffi.PluginInfo> reload(String id, String locale);
+  Future<ffi.PluginInfo> rollback(
+    String id,
+    String locale, {
+    String? expectedVersion,
+  });
+  Future<List<String>> setRevocations(String raw);
   Future<ffi.PluginInfo> approvePermissions(
     String id,
     String locale, {
@@ -218,7 +224,7 @@ abstract interface class PluginFfiAdapter {
     List<String>? expectedExecAllow,
     List<String>? expectedHttpAllow,
   });
-  Future<void> setEnabled(String id, bool enabled);
+  Future<void> setEnabled(String id, bool enabled, String locale);
   Future<void> remove(String id);
   Future<List<ffi.PluginInfo>> list(String locale);
   Future<bool> hasKnownId(String id);
@@ -341,6 +347,21 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
       ffi.pluginReload(id: id, locale: locale);
 
   @override
+  Future<ffi.PluginInfo> rollback(
+    String id,
+    String locale, {
+    String? expectedVersion,
+  }) => ffi.pluginRollback(
+    id: id,
+    locale: locale,
+    expectedVersion: expectedVersion,
+  );
+
+  @override
+  Future<List<String>> setRevocations(String raw) =>
+      ffi.pluginSetRevocations(raw: raw);
+
+  @override
   Future<ffi.PluginInfo> approvePermissions(
     String id,
     String locale, {
@@ -356,8 +377,8 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
   );
 
   @override
-  Future<void> setEnabled(String id, bool enabled) =>
-      ffi.pluginSetEnabled(id: id, enabled: enabled);
+  Future<void> setEnabled(String id, bool enabled, String locale) =>
+      ffi.pluginSetEnabled(id: id, enabled: enabled, locale: locale);
 
   @override
   Future<void> remove(String id) => ffi.pluginRemove(id: id);
@@ -776,6 +797,7 @@ final class PluginService {
             dismissed: dismissed,
             installedVersion: cur?.version,
             installedIsDev: cur?.isDev ?? false,
+            rolledBackFrom: cur?.rolledBackFrom,
           )) {
         continue;
       }
@@ -825,6 +847,7 @@ final class PluginService {
           dismissed: latestDismissed,
           installedVersion: latestCur?.version,
           installedIsDev: latestCur?.isDev ?? false,
+          rolledBackFrom: latestCur?.rolledBackFrom,
           installedSigner: installedSigner,
           bundledSigner: bundledSigner,
         )) {
@@ -919,6 +942,33 @@ final class PluginService {
   Future<ffi.PluginInfo> reload(String id, {String locale = 'en'}) =>
       _ffi.reload(id, locale);
 
+  /// Takes in the official catalog's list of withdrawn plugins ([raw], its
+  /// JSON), which Rust checks: one that does not hold changes nothing.
+  Future<void> applyRevocations(String raw) async {
+    try {
+      await init();
+      final off = await _ffi.setRevocations(raw);
+      if (off.isNotEmpty) _log.warning('Withdrawn, turned off: $off');
+    } on ffi.PluginBridgeError catch (e) {
+      _log.warning('Catalog revocations refused: $e');
+    }
+  }
+
+  /// Puts back the version the last update of [id] replaced.
+  Future<ffi.PluginInfo> rollback(
+    String id, {
+    String locale = 'en',
+    String? expectedVersion,
+  }) async {
+    final info = await _ffi.rollback(
+      id,
+      locale,
+      expectedVersion: expectedVersion,
+    );
+    PluginBackup.touchUpdatedAt();
+    return info;
+  }
+
   Future<ffi.PluginInfo> approvePermissions(
     String id, {
     String locale = 'en',
@@ -936,9 +986,10 @@ final class PluginService {
   Future<void> setEnabled(
     String id, {
     required bool enabled,
+    String locale = 'en',
     bool touchBackup = true,
   }) async {
-    await _ffi.setEnabled(id, enabled);
+    await _ffi.setEnabled(id, enabled, locale);
     if (touchBackup) {
       PluginBackup.touchUpdatedAt();
     }

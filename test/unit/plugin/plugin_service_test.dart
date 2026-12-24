@@ -115,6 +115,16 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
       throw UnimplementedError();
 
   @override
+  Future<ffi.PluginInfo> rollback(
+    String id,
+    String locale, {
+    String? expectedVersion,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<List<String>> setRevocations(String raw) async => const [];
+
+  @override
   Future<ffi.PluginInfo> approvePermissions(
     String id,
     String locale, {
@@ -124,7 +134,7 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
   }) => throw UnimplementedError();
 
   @override
-  Future<void> setEnabled(String id, bool enabled) async {}
+  Future<void> setEnabled(String id, bool enabled, String locale) async {}
 
   @override
   Future<void> remove(String id) async {}

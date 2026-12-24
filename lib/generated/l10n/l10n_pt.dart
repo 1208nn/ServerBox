@@ -6816,6 +6816,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get pluginReload => 'Recarregar';
 
   @override
+  String pluginRollback(String version) {
+    return 'Voltar para a v$version';
+  }
+
+  @override
   String get pluginPermissions => 'Permissões';
 
   @override
@@ -7104,6 +7109,16 @@ class AppLocalizationsPt extends AppLocalizations {
       'Plugin assinado não pode ser substituído por outro publicador';
 
   @override
+  String pluginErrPublisherKeyChanged(String publisher) {
+    return 'Não foi assinado com a chave dos plugins instalados de $publisher. Se $publisher realmente trocou de chave, remova esses plugins instalados primeiro.';
+  }
+
+  @override
+  String pluginPublisherKey(String key) {
+    return 'Chave do editor $key';
+  }
+
+  @override
   String pluginErrIdMismatch(String actual, String expected) {
     return 'ID do manifesto `$actual` não corresponde a `$expected`';
   }
@@ -7126,6 +7141,11 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String pluginTripped(String reason) {
     return 'Desativado após falhas repetidas: $reason';
+  }
+
+  @override
+  String pluginRevoked(String reason) {
+    return 'Bloqueado pelo ServerBox: $reason';
   }
 
   @override

@@ -111,6 +111,16 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
       throw UnimplementedError();
 
   @override
+  Future<ffi.PluginInfo> rollback(
+    String id,
+    String locale, {
+    String? expectedVersion,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<List<String>> setRevocations(String raw) async => const [];
+
+  @override
   Future<ffi.PluginInfo> approvePermissions(
     String id,
     String locale, {
@@ -120,7 +130,7 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
   }) => throw UnimplementedError();
 
   @override
-  Future<void> setEnabled(String id, bool enabled) async {}
+  Future<void> setEnabled(String id, bool enabled, String locale) async {}
 
   @override
   Future<void> remove(String id) async {}
@@ -442,6 +452,14 @@ final class _StaticPluginsNotifier extends PluginsNotifier {
       ),
     );
     return next;
+  }
+
+  final List<String> rolledBackIds = [];
+
+  @override
+  Future<ffi.PluginInfo> rollback(String id, {String? expectedVersion}) async {
+    rolledBackIds.add(id);
+    return state.asData!.value.byId(id)!;
   }
 
   @override
@@ -887,6 +905,7 @@ void main() {
               entry: ffi.PluginExportKind.probe,
               fault: ffi.PluginFaultKind.timeout,
             ),
+            previousVersion: '0.9.0',
             isDev: false,
             hasNativeUi: true,
             hasServerCard: false,
@@ -919,6 +938,9 @@ void main() {
     await tester.pumpAndSettle();
     final en = AppLocalizationsEn();
     expect(find.text(en.pluginTripped(en.pluginFaultTimeout)), findsOneWidget);
+    await tester.tap(find.text(en.pluginRollback('0.9.0')));
+    await tester.pumpAndSettle();
+    expect(notifier.rolledBackIds, ['example.native_demo']);
     await tester.tap(find.text(en.enable));
     await tester.pumpAndSettle();
     expect(notifier.setEnabledCalls, [('example.native_demo', true)]);
@@ -3415,6 +3437,47 @@ void main() {
       expect(unsignedFinder, findsOneWidget);
       expect(tester.widget<Text>(unsignedFinder).style?.color, warnColor);
       expect(find.text(AppLocalizationsEn().pluginBuiltIn), findsNothing);
+      await tester.tap(find.text(libL10n.ok));
+      await tester.pumpAndSettle();
+
+      // Its publisher's own key says who, not that anyone vouches for it.
+      unawaited(
+        showPluginPermissionSheet(
+          ctx,
+          title: 'ThirdParty',
+          id: 'thirdparty.tool',
+          version: '1.0.0',
+          permissions: const ['process'],
+          publisherKey: 'mldsa87:${'0123456789abcdef' * 4}',
+          readOnly: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final keyFinder = find.text(
+        AppLocalizationsEn().pluginPublisherKey('0123456789abcdef'),
+      );
+      expect(keyFinder, findsOneWidget);
+      expect(tester.widget<Text>(keyFinder).style?.color, warnColor);
+      await tester.tap(find.text(libL10n.ok));
+      await tester.pumpAndSettle();
+
+      // One of another length is shown as far as it goes.
+      unawaited(
+        showPluginPermissionSheet(
+          ctx,
+          title: 'ThirdParty',
+          id: 'thirdparty.tool',
+          version: '1.0.0',
+          permissions: const ['process'],
+          publisherKey: 'mldsa87:ab',
+          readOnly: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(AppLocalizationsEn().pluginPublisherKey('ab')),
+        findsOneWidget,
+      );
       await tester.tap(find.text(libL10n.ok));
       await tester.pumpAndSettle();
 

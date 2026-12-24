@@ -6811,6 +6811,11 @@ class AppLocalizationsUk extends AppLocalizations {
   String get pluginReload => 'Перезавантажити';
 
   @override
+  String pluginRollback(String version) {
+    return 'Повернутися до v$version';
+  }
+
+  @override
   String get pluginPermissions => 'Дозволи';
 
   @override
@@ -7097,6 +7102,16 @@ class AppLocalizationsUk extends AppLocalizations {
       'Підписаний плагін не можна замінити пакунком іншого видавця';
 
   @override
+  String pluginErrPublisherKeyChanged(String publisher) {
+    return 'Підписано не тим ключем, що встановлені плагіни $publisher. Якщо $publisher справді змінив ключ, спершу видаліть ці встановлені плагіни.';
+  }
+
+  @override
+  String pluginPublisherKey(String key) {
+    return 'Ключ видавця $key';
+  }
+
+  @override
   String pluginErrIdMismatch(String actual, String expected) {
     return 'ID маніфесту `$actual` не збігається з `$expected`';
   }
@@ -7119,6 +7134,11 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String pluginTripped(String reason) {
     return 'Вимкнено після повторних збоїв: $reason';
+  }
+
+  @override
+  String pluginRevoked(String reason) {
+    return 'Заблоковано ServerBox: $reason';
   }
 
   @override

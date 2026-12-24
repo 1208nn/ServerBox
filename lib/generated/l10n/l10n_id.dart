@@ -6756,6 +6756,11 @@ class AppLocalizationsId extends AppLocalizations {
   String get pluginReload => 'Muat ulang';
 
   @override
+  String pluginRollback(String version) {
+    return 'Kembali ke v$version';
+  }
+
+  @override
   String get pluginPermissions => 'Izin';
 
   @override
@@ -7041,6 +7046,16 @@ class AppLocalizationsId extends AppLocalizations {
       'Plugin bertanda tangan tidak dapat diganti oleh penerbit lain';
 
   @override
+  String pluginErrPublisherKeyChanged(String publisher) {
+    return 'Tidak ditandatangani dengan kunci plugin terpasang dari $publisher. Jika $publisher memang mengganti kuncinya, hapus dahulu plugin yang terpasang tersebut.';
+  }
+
+  @override
+  String pluginPublisherKey(String key) {
+    return 'Kunci penerbit $key';
+  }
+
+  @override
   String pluginErrIdMismatch(String actual, String expected) {
     return 'ID manifes `$actual` tidak cocok dengan `$expected`';
   }
@@ -7063,6 +7078,11 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String pluginTripped(String reason) {
     return 'Dinonaktifkan setelah gagal berulang kali: $reason';
+  }
+
+  @override
+  String pluginRevoked(String reason) {
+    return 'Diblokir oleh ServerBox: $reason';
   }
 
   @override

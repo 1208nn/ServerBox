@@ -6812,6 +6812,11 @@ class AppLocalizationsNl extends AppLocalizations {
   String get pluginReload => 'Herladen';
 
   @override
+  String pluginRollback(String version) {
+    return 'Terug naar v$version';
+  }
+
+  @override
   String get pluginPermissions => 'Machtigingen';
 
   @override
@@ -7098,6 +7103,16 @@ class AppLocalizationsNl extends AppLocalizations {
       'Ondertekende plugin kan niet door een andere uitgever worden vervangen';
 
   @override
+  String pluginErrPublisherKeyChanged(String publisher) {
+    return 'Niet ondertekend met de sleutel van de geïnstalleerde plug-ins van $publisher. Als $publisher echt een andere sleutel gebruikt, verwijder dan eerst die geïnstalleerde plug-ins.';
+  }
+
+  @override
+  String pluginPublisherKey(String key) {
+    return 'Uitgeverssleutel $key';
+  }
+
+  @override
   String pluginErrIdMismatch(String actual, String expected) {
     return 'Manifest-ID `$actual` komt niet overeen met `$expected`';
   }
@@ -7120,6 +7135,11 @@ class AppLocalizationsNl extends AppLocalizations {
   @override
   String pluginTripped(String reason) {
     return 'Uitgeschakeld na herhaalde fouten: $reason';
+  }
+
+  @override
+  String pluginRevoked(String reason) {
+    return 'Geblokkeerd door ServerBox: $reason';
   }
 
   @override

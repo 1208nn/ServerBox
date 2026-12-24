@@ -6413,6 +6413,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pluginReload => '热重载';
 
   @override
+  String pluginRollback(String version) {
+    return '退回到 v$version';
+  }
+
+  @override
   String get pluginPermissions => '权限';
 
   @override
@@ -6681,6 +6686,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pluginErrPublisherChanged => '已签名插件不能被不同发布者替换';
 
   @override
+  String pluginErrPublisherKeyChanged(String publisher) {
+    return '签名密钥与 $publisher 已安装的插件不一致。如果 $publisher 确实更换了密钥，请先移除该发布者已安装的插件。';
+  }
+
+  @override
+  String pluginPublisherKey(String key) {
+    return '发布者密钥 $key';
+  }
+
+  @override
   String pluginErrIdMismatch(String actual, String expected) {
     return '清单 ID `$actual` 与 `$expected` 不匹配';
   }
@@ -6703,6 +6718,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String pluginTripped(String reason) {
     return '因连续失败已自动停用：$reason';
+  }
+
+  @override
+  String pluginRevoked(String reason) {
+    return '已被 ServerBox 封禁：$reason';
   }
 
   @override
@@ -13681,6 +13701,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get pluginReload => '熱重載';
 
   @override
+  String pluginRollback(String version) {
+    return '退回到 v$version';
+  }
+
+  @override
   String get pluginPermissions => '權限';
 
   @override
@@ -13949,6 +13974,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get pluginErrPublisherChanged => '已簽章外掛不可由不同發佈者取代';
 
   @override
+  String pluginErrPublisherKeyChanged(String publisher) {
+    return '簽章金鑰與 $publisher 已安裝的外掛不一致。如果 $publisher 確實更換了金鑰，請先移除該發佈者已安裝的外掛。';
+  }
+
+  @override
+  String pluginPublisherKey(String key) {
+    return '發佈者金鑰 $key';
+  }
+
+  @override
   String pluginErrIdMismatch(String actual, String expected) {
     return '資訊清單 ID `$actual` 與 `$expected` 不符';
   }
@@ -13971,6 +14006,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String pluginTripped(String reason) {
     return '因連續失敗已自動停用：$reason';
+  }
+
+  @override
+  String pluginRevoked(String reason) {
+    return '已被 ServerBox 封鎖：$reason';
   }
 
   @override

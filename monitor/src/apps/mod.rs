@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use sbm_app_runtime::breaker::{Breaker, Tripped};
+use sbm_app_runtime::revocation::Revocations;
 use sbm_app_runtime::runtime::{ExportKind, InvokeError};
 use serde::Serialize;
 use serde_json::Value;
@@ -207,6 +208,13 @@ pub struct Apps {
     /// Each app's faults in a row, and why it is stopped once it is. In memory:
     /// a restarted agent gives it another try.
     breakers: Mutex<HashMap<String, (Breaker, Option<Tripped>)>>,
+    /// The packages ServerBox withdrew, kept in `<apps>/revoked.json`, paired
+    /// with whether the active list has been persisted.
+    revocations: Mutex<(Revocations, bool)>,
+    /// Which installed apps that means, and why (a text, or one by locale).
+    revoked: Mutex<HashMap<String, Value>>,
+    /// One look over the installed apps at a time (`api::apps::check_revoked`).
+    pub revoking: tokio::sync::Mutex<()>,
     /// Sliding-window rate limiter for `sbm:monitor/notify`.
     pub notice_limiter: Mutex<sbm_app_runtime::background::NoticeRateLimiter>,
     /// Per-app & global monotonic epochs bumped on install/upgrade/remove/approval
@@ -258,6 +266,25 @@ impl Apps {
             background_in_flight: Mutex::default(),
             hooks: Mutex::default(),
             breakers: Mutex::default(),
+            revocations: Mutex::new((
+                match std::fs::read_to_string(dir.join("revoked.json")) {
+                    Ok(raw) => match Revocations::read(&raw) {
+                        Ok(list) => list,
+                        Err(e) => {
+                            tracing::warn!("ignoring invalid revoked.json: {e}");
+                            Revocations::default()
+                        }
+                    },
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Revocations::default(),
+                    Err(e) => {
+                        tracing::warn!("failed to read revoked.json: {e}");
+                        Revocations::default()
+                    }
+                },
+                true,
+            )),
+            revoked: Mutex::default(),
+            revoking: tokio::sync::Mutex::new(()),
             hook_slots: Arc::new(tokio::sync::Semaphore::new(MAX_HOOK_RUNS)),
             notice_limiter: Mutex::default(),
             probe_app_epochs: Mutex::default(),
@@ -357,6 +384,97 @@ impl Apps {
     /// it runs until [`Self::resume`], its replacement or its approval.
     pub fn stopped(&self, app_id: &str) -> Option<Tripped> {
         self.breakers.locked().get(app_id).and_then(|(_, tripped)| *tripped)
+    }
+
+    /// Whether nothing of [app_id] may run: stopped, or withdrawn.
+    pub fn halted(&self, app_id: &str) -> bool {
+        self.stopped(app_id).is_some() || self.revoked(app_id).is_some()
+    }
+
+    /// Why ServerBox withdrew [app_id]'s installed version, when it did.
+    pub fn revoked(&self, app_id: &str) -> Option<Value> {
+        self.revoked.locked().get(app_id).cloned()
+    }
+
+    /// Why a package was withdrawn, when it was, installed or not.
+    pub fn withdrawn(&self, app_id: &str, version: &str, publisher_key: Option<&str>) -> Option<Value> {
+        self.revocations
+            .locked()
+            .0
+            .find(app_id, version, publisher_key)
+            .map(|entry| entry.reason.clone())
+    }
+
+    /// Takes in [list] when it is newer than the one in force, or retries
+    /// writing `revoked.json` when the active list has not yet been persisted.
+    pub fn set_revocations(&self, list: Revocations) -> std::io::Result<()> {
+        let mut guard = self.revocations.locked();
+        let (ref mut current, ref mut persisted) = *guard;
+        let is_newer = current.is_older_than(&list);
+        if !is_newer && (*persisted || !current.is_same_as(&list)) {
+            return Ok(());
+        }
+        let kept = list.raw().map_or(Ok(()), |raw| {
+            use std::io::Write as _;
+            let dir = self.cache.parent().unwrap_or(&self.cache);
+            std::fs::create_dir_all(dir)?;
+            let part = dir.join(".revoked.json.part");
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                opts.mode(0o600);
+            }
+            let write_res = opts
+                .open(&part)
+                .and_then(|mut file| {
+                    file.write_all(raw.as_bytes())?;
+                    file.sync_all()
+                })
+                .and_then(|()| std::fs::rename(&part, dir.join("revoked.json")));
+            if write_res.is_err() {
+                let _ = std::fs::remove_file(&part);
+            }
+            write_res
+        });
+        // In force now, also where it could not be kept.
+        if is_newer {
+            *current = list;
+        }
+        *persisted = kept.is_ok();
+        kept
+    }
+
+    /// Holds the installed apps ([id, version, publisher key]) to the list in
+    /// force: those withdrawn and why. Newly withdrawn apps have their epoch
+    /// bumped and background runs and jobs atomically cancelled.
+    pub fn check_revoked(&self, installed: &[(String, String, Option<String>)]) -> HashMap<String, Value> {
+        let now: HashMap<String, Value> = installed
+            .iter()
+            .filter_map(|(id, version, key)| Some((id.clone(), self.withdrawn(id, version, key.as_deref())?)))
+            .collect();
+        let before = std::mem::replace(&mut *self.revoked.locked(), now.clone());
+        for id in now.keys().filter(|id| !before.contains_key(*id)) {
+            self.breakers.locked().remove(id);
+            let (old_cancel, old_job) = {
+                let mut cancels = self.background_cancels.locked();
+                let mut epochs = self.probe_app_epochs.locked();
+                epochs.bump_app(id);
+                let cancel = cancels.remove(id).map(|(_, tx)| tx);
+                let job = self.jobs.locked().remove(id).and_then(|s| s.last);
+                (cancel, job)
+            };
+            if let Some(tx) = old_cancel {
+                let _ = tx.send(true);
+            }
+            if let Some(last) = old_job
+                && last.job.running()
+            {
+                last.job.cancel();
+            }
+        }
+        now
     }
 
     /// Lets [app_id] run again; false when it was not stopped.
@@ -678,5 +796,52 @@ mod tests {
         let new_rx = apps.background_cancel_rx(app);
         assert!(*old_rx.borrow());
         assert!(!*new_rx.borrow());
+    }
+
+    #[test]
+    fn check_revoked_bumps_epoch_cancels_background_and_jobs_and_blocks_stale_begin() {
+        let apps = Apps::new(None);
+        let app = "acme.test";
+        let old_epoch = apps.probe_app_epoch(app);
+        let rx = apps.background_cancel_rx(app);
+        let job = apps.begin_if_epoch(app, "run", old_epoch).unwrap();
+
+        apps.set_revocations(Revocations::unsigned(
+            1,
+            serde_json::json!([{ "id": app, "versions": ["1.0.0"], "reason": "Bad" }]),
+        ))
+        .unwrap();
+        let revoked = apps.check_revoked(&[(app.to_string(), "1.0.0".to_string(), None)]);
+        assert!(revoked.contains_key(app));
+        assert!(apps.revoked(app).is_some());
+        assert!(apps.halted(app));
+        assert!(*rx.borrow());
+        assert!(job.job.cancel_token().is_cancelled());
+        assert!(apps.job(app).is_none());
+        assert_ne!(apps.probe_app_epoch(app), old_epoch);
+        assert_eq!(
+            apps.begin_if_epoch(app, "run", old_epoch).err(),
+            Some(BeginError::StaleEpoch)
+        );
+    }
+
+    #[test]
+    fn set_revocations_retries_persistence_for_same_unpersisted_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_file = tmp.path().join("agent.db");
+        let apps = Apps::new(Some(&db_file));
+        let revoked_path = Apps::dir_beside(&db_file).join("revoked.json");
+        std::fs::create_dir_all(&revoked_path).unwrap();
+
+        let list = Revocations::unsigned(
+            1,
+            serde_json::json!([{ "id": "acme.test", "versions": ["1.0.0"], "reason": "Bad" }]),
+        );
+        assert!(apps.set_revocations(list.clone()).is_err());
+        assert!(apps.withdrawn("acme.test", "1.0.0", None).is_some());
+
+        std::fs::remove_dir_all(&revoked_path).unwrap();
+        apps.set_revocations(list).unwrap();
+        assert!(revoked_path.is_file());
     }
 }
