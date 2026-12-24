@@ -60,8 +60,18 @@ class SshShellBackend implements ShellBackend {
   void close() => client.close();
 }
 
-/// [ShellSession] over an SSH channel.
-class SshShellSession implements ShellSession {
+/// A [ShellSession] whose program waits while its output streams are paused:
+/// the pause reaches the far end, where another shell's bytes would only pile
+/// up in memory on this one.
+///
+/// Not the Monitor's: its agent goes on reading the program for a client that
+/// has stopped, and starts it over from a replay that no longer holds it all.
+// TODO(#2317): once the agent holds the PTY back while an attached client's queue is
+// full (`Session::publish`), `MonitorShellSession` can be one too.
+abstract interface class PausableShell implements ShellSession {}
+
+/// [ShellSession] over an SSH channel, whose window closes while paused.
+class SshShellSession implements PausableShell {
   SshShellSession(this.session);
 
   final SSHSession session;
