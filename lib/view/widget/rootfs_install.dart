@@ -47,6 +47,12 @@ Future<bool> installRootfs(
   // installed in the old tree, which is a decision and not something to raise
   // in the way of opening a terminal.
   if (present && into == null && !another) return true;
+  if (into != null) {
+    // As the scan above found it: upgraded from inside since the caller drew
+    // it, there is nothing left to replace it with.
+    into = Rootfs.profiles.firstWhereOrNull((e) => e.id == into!.id);
+    if (into == null || !Rootfs.isOutdated(into)) return false;
+  }
   if (!context.mounted) return false;
 
   // Before anything is downloaded, because this is where the feature is first
@@ -226,7 +232,11 @@ Future<bool> _confirmBeta(BuildContext context) async {
 /// Everything installed inside it goes too, which is why this asks in the same
 /// words as deleting anything else. The others are untouched.
 Future<bool> removeRootfs(BuildContext context, {LinuxProfile? profile}) async {
-  final target = profile ?? Rootfs.selected;
+  // As it is now: the caller's may predate an upgrade from inside, and
+  // `removeProfile` refuses one that no longer matches.
+  final target = profile == null
+      ? Rootfs.selected
+      : Rootfs.profiles.firstWhereOrNull((e) => e.id == profile.id) ?? profile;
   if (target == null) return false;
 
   // Asked before the confirmation, not after. Detaching hangs up whatever is
