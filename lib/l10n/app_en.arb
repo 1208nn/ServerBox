@@ -8354,6 +8354,22 @@
       }
     }
   },
+  "pluginErrHostTooOld": "Needs ServerBox {version} or newer",
+  "@pluginErrHostTooOld": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrHostTooNew": "Only runs on ServerBox up to {version}",
+  "@pluginErrHostTooNew": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "pluginErrBadSignature": "Invalid package signature",
   "pluginErrReservedPublisher": "Reserved publisher requires first-party signature",
   "pluginErrPublisherChanged": "Signed plugin cannot be replaced by a different publisher",
@@ -8392,6 +8408,17 @@
       }
     }
   },
+  "pluginTripped": "Turned off after failing over and over: {reason}",
+  "@pluginTripped": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginFaultTrap": "it crashed",
+  "pluginFaultCpu": "it used too much CPU",
+  "pluginFaultTimeout": "it did not finish in time",
   "pluginErrUnknownMethod": "Unknown method: {method}",
   "@pluginErrUnknownMethod": {
     "placeholders": {

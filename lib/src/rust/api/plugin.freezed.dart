@@ -56,7 +56,7 @@ extension PluginBridgeErrorPatterns on PluginBridgeError {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PluginBridgeError_NotInitialized value)?  notInitialized,TResult Function( PluginBridgeError_PackageTooLarge value)?  packageTooLarge,TResult Function( PluginBridgeError_InvalidArchive value)?  invalidArchive,TResult Function( PluginBridgeError_UnsafePath value)?  unsafePath,TResult Function( PluginBridgeError_DuplicateEntry value)?  duplicateEntry,TResult Function( PluginBridgeError_MissingFile value)?  missingFile,TResult Function( PluginBridgeError_InvalidManifest value)?  invalidManifest,TResult Function( PluginBridgeError_UnsupportedKind value)?  unsupportedKind,TResult Function( PluginBridgeError_UnsupportedApi value)?  unsupportedApi,TResult Function( PluginBridgeError_BadSignature value)?  badSignature,TResult Function( PluginBridgeError_ReservedPublisher value)?  reservedPublisher,TResult Function( PluginBridgeError_PublisherChanged value)?  publisherChanged,TResult Function( PluginBridgeError_IdMismatch value)?  idMismatch,TResult Function( PluginBridgeError_CompileFailed value)?  compileFailed,TResult Function( PluginBridgeError_NotFound value)?  notFound,TResult Function( PluginBridgeError_Disabled value)?  disabled,TResult Function( PluginBridgeError_UnknownMethod value)?  unknownMethod,TResult Function( PluginBridgeError_InvalidArguments value)?  invalidArguments,TResult Function( PluginBridgeError_PermissionDenied value)?  permissionDenied,TResult Function( PluginBridgeError_AppError value)?  appError,TResult Function( PluginBridgeError_Trap value)?  trap,TResult Function( PluginBridgeError_DeadlineExceeded value)?  deadlineExceeded,TResult Function( PluginBridgeError_Cancelled value)?  cancelled,TResult Function( PluginBridgeError_InvalidUiTree value)?  invalidUiTree,TResult Function( PluginBridgeError_PermissionsChanged value)?  permissionsChanged,TResult Function( PluginBridgeError_Superseded value)?  superseded,TResult Function( PluginBridgeError_Io value)?  io,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PluginBridgeError_NotInitialized value)?  notInitialized,TResult Function( PluginBridgeError_PackageTooLarge value)?  packageTooLarge,TResult Function( PluginBridgeError_InvalidArchive value)?  invalidArchive,TResult Function( PluginBridgeError_UnsafePath value)?  unsafePath,TResult Function( PluginBridgeError_DuplicateEntry value)?  duplicateEntry,TResult Function( PluginBridgeError_MissingFile value)?  missingFile,TResult Function( PluginBridgeError_InvalidManifest value)?  invalidManifest,TResult Function( PluginBridgeError_UnsupportedKind value)?  unsupportedKind,TResult Function( PluginBridgeError_UnsupportedApi value)?  unsupportedApi,TResult Function( PluginBridgeError_HostVersion value)?  hostVersion,TResult Function( PluginBridgeError_BadSignature value)?  badSignature,TResult Function( PluginBridgeError_ReservedPublisher value)?  reservedPublisher,TResult Function( PluginBridgeError_PublisherChanged value)?  publisherChanged,TResult Function( PluginBridgeError_IdMismatch value)?  idMismatch,TResult Function( PluginBridgeError_CompileFailed value)?  compileFailed,TResult Function( PluginBridgeError_NotFound value)?  notFound,TResult Function( PluginBridgeError_Disabled value)?  disabled,TResult Function( PluginBridgeError_UnknownMethod value)?  unknownMethod,TResult Function( PluginBridgeError_InvalidArguments value)?  invalidArguments,TResult Function( PluginBridgeError_PermissionDenied value)?  permissionDenied,TResult Function( PluginBridgeError_AppError value)?  appError,TResult Function( PluginBridgeError_Trap value)?  trap,TResult Function( PluginBridgeError_DeadlineExceeded value)?  deadlineExceeded,TResult Function( PluginBridgeError_Cancelled value)?  cancelled,TResult Function( PluginBridgeError_InvalidUiTree value)?  invalidUiTree,TResult Function( PluginBridgeError_PermissionsChanged value)?  permissionsChanged,TResult Function( PluginBridgeError_Superseded value)?  superseded,TResult Function( PluginBridgeError_Io value)?  io,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case PluginBridgeError_NotInitialized() when notInitialized != null:
@@ -68,7 +68,8 @@ return duplicateEntry(_that);case PluginBridgeError_MissingFile() when missingFi
 return missingFile(_that);case PluginBridgeError_InvalidManifest() when invalidManifest != null:
 return invalidManifest(_that);case PluginBridgeError_UnsupportedKind() when unsupportedKind != null:
 return unsupportedKind(_that);case PluginBridgeError_UnsupportedApi() when unsupportedApi != null:
-return unsupportedApi(_that);case PluginBridgeError_BadSignature() when badSignature != null:
+return unsupportedApi(_that);case PluginBridgeError_HostVersion() when hostVersion != null:
+return hostVersion(_that);case PluginBridgeError_BadSignature() when badSignature != null:
 return badSignature(_that);case PluginBridgeError_ReservedPublisher() when reservedPublisher != null:
 return reservedPublisher(_that);case PluginBridgeError_PublisherChanged() when publisherChanged != null:
 return publisherChanged(_that);case PluginBridgeError_IdMismatch() when idMismatch != null:
@@ -104,7 +105,7 @@ return io(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PluginBridgeError_NotInitialized value)  notInitialized,required TResult Function( PluginBridgeError_PackageTooLarge value)  packageTooLarge,required TResult Function( PluginBridgeError_InvalidArchive value)  invalidArchive,required TResult Function( PluginBridgeError_UnsafePath value)  unsafePath,required TResult Function( PluginBridgeError_DuplicateEntry value)  duplicateEntry,required TResult Function( PluginBridgeError_MissingFile value)  missingFile,required TResult Function( PluginBridgeError_InvalidManifest value)  invalidManifest,required TResult Function( PluginBridgeError_UnsupportedKind value)  unsupportedKind,required TResult Function( PluginBridgeError_UnsupportedApi value)  unsupportedApi,required TResult Function( PluginBridgeError_BadSignature value)  badSignature,required TResult Function( PluginBridgeError_ReservedPublisher value)  reservedPublisher,required TResult Function( PluginBridgeError_PublisherChanged value)  publisherChanged,required TResult Function( PluginBridgeError_IdMismatch value)  idMismatch,required TResult Function( PluginBridgeError_CompileFailed value)  compileFailed,required TResult Function( PluginBridgeError_NotFound value)  notFound,required TResult Function( PluginBridgeError_Disabled value)  disabled,required TResult Function( PluginBridgeError_UnknownMethod value)  unknownMethod,required TResult Function( PluginBridgeError_InvalidArguments value)  invalidArguments,required TResult Function( PluginBridgeError_PermissionDenied value)  permissionDenied,required TResult Function( PluginBridgeError_AppError value)  appError,required TResult Function( PluginBridgeError_Trap value)  trap,required TResult Function( PluginBridgeError_DeadlineExceeded value)  deadlineExceeded,required TResult Function( PluginBridgeError_Cancelled value)  cancelled,required TResult Function( PluginBridgeError_InvalidUiTree value)  invalidUiTree,required TResult Function( PluginBridgeError_PermissionsChanged value)  permissionsChanged,required TResult Function( PluginBridgeError_Superseded value)  superseded,required TResult Function( PluginBridgeError_Io value)  io,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PluginBridgeError_NotInitialized value)  notInitialized,required TResult Function( PluginBridgeError_PackageTooLarge value)  packageTooLarge,required TResult Function( PluginBridgeError_InvalidArchive value)  invalidArchive,required TResult Function( PluginBridgeError_UnsafePath value)  unsafePath,required TResult Function( PluginBridgeError_DuplicateEntry value)  duplicateEntry,required TResult Function( PluginBridgeError_MissingFile value)  missingFile,required TResult Function( PluginBridgeError_InvalidManifest value)  invalidManifest,required TResult Function( PluginBridgeError_UnsupportedKind value)  unsupportedKind,required TResult Function( PluginBridgeError_UnsupportedApi value)  unsupportedApi,required TResult Function( PluginBridgeError_HostVersion value)  hostVersion,required TResult Function( PluginBridgeError_BadSignature value)  badSignature,required TResult Function( PluginBridgeError_ReservedPublisher value)  reservedPublisher,required TResult Function( PluginBridgeError_PublisherChanged value)  publisherChanged,required TResult Function( PluginBridgeError_IdMismatch value)  idMismatch,required TResult Function( PluginBridgeError_CompileFailed value)  compileFailed,required TResult Function( PluginBridgeError_NotFound value)  notFound,required TResult Function( PluginBridgeError_Disabled value)  disabled,required TResult Function( PluginBridgeError_UnknownMethod value)  unknownMethod,required TResult Function( PluginBridgeError_InvalidArguments value)  invalidArguments,required TResult Function( PluginBridgeError_PermissionDenied value)  permissionDenied,required TResult Function( PluginBridgeError_AppError value)  appError,required TResult Function( PluginBridgeError_Trap value)  trap,required TResult Function( PluginBridgeError_DeadlineExceeded value)  deadlineExceeded,required TResult Function( PluginBridgeError_Cancelled value)  cancelled,required TResult Function( PluginBridgeError_InvalidUiTree value)  invalidUiTree,required TResult Function( PluginBridgeError_PermissionsChanged value)  permissionsChanged,required TResult Function( PluginBridgeError_Superseded value)  superseded,required TResult Function( PluginBridgeError_Io value)  io,}){
 final _that = this;
 switch (_that) {
 case PluginBridgeError_NotInitialized():
@@ -116,7 +117,8 @@ return duplicateEntry(_that);case PluginBridgeError_MissingFile():
 return missingFile(_that);case PluginBridgeError_InvalidManifest():
 return invalidManifest(_that);case PluginBridgeError_UnsupportedKind():
 return unsupportedKind(_that);case PluginBridgeError_UnsupportedApi():
-return unsupportedApi(_that);case PluginBridgeError_BadSignature():
+return unsupportedApi(_that);case PluginBridgeError_HostVersion():
+return hostVersion(_that);case PluginBridgeError_BadSignature():
 return badSignature(_that);case PluginBridgeError_ReservedPublisher():
 return reservedPublisher(_that);case PluginBridgeError_PublisherChanged():
 return publisherChanged(_that);case PluginBridgeError_IdMismatch():
@@ -148,7 +150,7 @@ return io(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PluginBridgeError_NotInitialized value)?  notInitialized,TResult? Function( PluginBridgeError_PackageTooLarge value)?  packageTooLarge,TResult? Function( PluginBridgeError_InvalidArchive value)?  invalidArchive,TResult? Function( PluginBridgeError_UnsafePath value)?  unsafePath,TResult? Function( PluginBridgeError_DuplicateEntry value)?  duplicateEntry,TResult? Function( PluginBridgeError_MissingFile value)?  missingFile,TResult? Function( PluginBridgeError_InvalidManifest value)?  invalidManifest,TResult? Function( PluginBridgeError_UnsupportedKind value)?  unsupportedKind,TResult? Function( PluginBridgeError_UnsupportedApi value)?  unsupportedApi,TResult? Function( PluginBridgeError_BadSignature value)?  badSignature,TResult? Function( PluginBridgeError_ReservedPublisher value)?  reservedPublisher,TResult? Function( PluginBridgeError_PublisherChanged value)?  publisherChanged,TResult? Function( PluginBridgeError_IdMismatch value)?  idMismatch,TResult? Function( PluginBridgeError_CompileFailed value)?  compileFailed,TResult? Function( PluginBridgeError_NotFound value)?  notFound,TResult? Function( PluginBridgeError_Disabled value)?  disabled,TResult? Function( PluginBridgeError_UnknownMethod value)?  unknownMethod,TResult? Function( PluginBridgeError_InvalidArguments value)?  invalidArguments,TResult? Function( PluginBridgeError_PermissionDenied value)?  permissionDenied,TResult? Function( PluginBridgeError_AppError value)?  appError,TResult? Function( PluginBridgeError_Trap value)?  trap,TResult? Function( PluginBridgeError_DeadlineExceeded value)?  deadlineExceeded,TResult? Function( PluginBridgeError_Cancelled value)?  cancelled,TResult? Function( PluginBridgeError_InvalidUiTree value)?  invalidUiTree,TResult? Function( PluginBridgeError_PermissionsChanged value)?  permissionsChanged,TResult? Function( PluginBridgeError_Superseded value)?  superseded,TResult? Function( PluginBridgeError_Io value)?  io,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PluginBridgeError_NotInitialized value)?  notInitialized,TResult? Function( PluginBridgeError_PackageTooLarge value)?  packageTooLarge,TResult? Function( PluginBridgeError_InvalidArchive value)?  invalidArchive,TResult? Function( PluginBridgeError_UnsafePath value)?  unsafePath,TResult? Function( PluginBridgeError_DuplicateEntry value)?  duplicateEntry,TResult? Function( PluginBridgeError_MissingFile value)?  missingFile,TResult? Function( PluginBridgeError_InvalidManifest value)?  invalidManifest,TResult? Function( PluginBridgeError_UnsupportedKind value)?  unsupportedKind,TResult? Function( PluginBridgeError_UnsupportedApi value)?  unsupportedApi,TResult? Function( PluginBridgeError_HostVersion value)?  hostVersion,TResult? Function( PluginBridgeError_BadSignature value)?  badSignature,TResult? Function( PluginBridgeError_ReservedPublisher value)?  reservedPublisher,TResult? Function( PluginBridgeError_PublisherChanged value)?  publisherChanged,TResult? Function( PluginBridgeError_IdMismatch value)?  idMismatch,TResult? Function( PluginBridgeError_CompileFailed value)?  compileFailed,TResult? Function( PluginBridgeError_NotFound value)?  notFound,TResult? Function( PluginBridgeError_Disabled value)?  disabled,TResult? Function( PluginBridgeError_UnknownMethod value)?  unknownMethod,TResult? Function( PluginBridgeError_InvalidArguments value)?  invalidArguments,TResult? Function( PluginBridgeError_PermissionDenied value)?  permissionDenied,TResult? Function( PluginBridgeError_AppError value)?  appError,TResult? Function( PluginBridgeError_Trap value)?  trap,TResult? Function( PluginBridgeError_DeadlineExceeded value)?  deadlineExceeded,TResult? Function( PluginBridgeError_Cancelled value)?  cancelled,TResult? Function( PluginBridgeError_InvalidUiTree value)?  invalidUiTree,TResult? Function( PluginBridgeError_PermissionsChanged value)?  permissionsChanged,TResult? Function( PluginBridgeError_Superseded value)?  superseded,TResult? Function( PluginBridgeError_Io value)?  io,}){
 final _that = this;
 switch (_that) {
 case PluginBridgeError_NotInitialized() when notInitialized != null:
@@ -160,7 +162,8 @@ return duplicateEntry(_that);case PluginBridgeError_MissingFile() when missingFi
 return missingFile(_that);case PluginBridgeError_InvalidManifest() when invalidManifest != null:
 return invalidManifest(_that);case PluginBridgeError_UnsupportedKind() when unsupportedKind != null:
 return unsupportedKind(_that);case PluginBridgeError_UnsupportedApi() when unsupportedApi != null:
-return unsupportedApi(_that);case PluginBridgeError_BadSignature() when badSignature != null:
+return unsupportedApi(_that);case PluginBridgeError_HostVersion() when hostVersion != null:
+return hostVersion(_that);case PluginBridgeError_BadSignature() when badSignature != null:
 return badSignature(_that);case PluginBridgeError_ReservedPublisher() when reservedPublisher != null:
 return reservedPublisher(_that);case PluginBridgeError_PublisherChanged() when publisherChanged != null:
 return publisherChanged(_that);case PluginBridgeError_IdMismatch() when idMismatch != null:
@@ -195,7 +198,7 @@ return io(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  notInitialized,TResult Function()?  packageTooLarge,TResult Function( String detail)?  invalidArchive,TResult Function( String path)?  unsafePath,TResult Function( String path)?  duplicateEntry,TResult Function( String name)?  missingFile,TResult Function( String detail)?  invalidManifest,TResult Function( String kind)?  unsupportedKind,TResult Function( int version)?  unsupportedApi,TResult Function()?  badSignature,TResult Function()?  reservedPublisher,TResult Function()?  publisherChanged,TResult Function( String expected,  String actual)?  idMismatch,TResult Function( String detail)?  compileFailed,TResult Function( String id)?  notFound,TResult Function( String id)?  disabled,TResult Function( String method)?  unknownMethod,TResult Function( String detail)?  invalidArguments,TResult Function( String permission)?  permissionDenied,TResult Function( String code,  String message)?  appError,TResult Function( String detail)?  trap,TResult Function()?  deadlineExceeded,TResult Function()?  cancelled,TResult Function( String detail)?  invalidUiTree,TResult Function()?  permissionsChanged,TResult Function( String id)?  superseded,TResult Function( String detail)?  io,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  notInitialized,TResult Function()?  packageTooLarge,TResult Function( String detail)?  invalidArchive,TResult Function( String path)?  unsafePath,TResult Function( String path)?  duplicateEntry,TResult Function( String name)?  missingFile,TResult Function( String detail)?  invalidManifest,TResult Function( String kind)?  unsupportedKind,TResult Function( int version)?  unsupportedApi,TResult Function( String current,  String? min,  String? max)?  hostVersion,TResult Function()?  badSignature,TResult Function()?  reservedPublisher,TResult Function()?  publisherChanged,TResult Function( String expected,  String actual)?  idMismatch,TResult Function( String detail)?  compileFailed,TResult Function( String id)?  notFound,TResult Function( String id)?  disabled,TResult Function( String method)?  unknownMethod,TResult Function( String detail)?  invalidArguments,TResult Function( String permission)?  permissionDenied,TResult Function( String code,  String message)?  appError,TResult Function( String detail)?  trap,TResult Function()?  deadlineExceeded,TResult Function()?  cancelled,TResult Function( String detail)?  invalidUiTree,TResult Function()?  permissionsChanged,TResult Function( String id)?  superseded,TResult Function( String detail)?  io,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case PluginBridgeError_NotInitialized() when notInitialized != null:
 return notInitialized();case PluginBridgeError_PackageTooLarge() when packageTooLarge != null:
@@ -206,7 +209,8 @@ return duplicateEntry(_that.path);case PluginBridgeError_MissingFile() when miss
 return missingFile(_that.name);case PluginBridgeError_InvalidManifest() when invalidManifest != null:
 return invalidManifest(_that.detail);case PluginBridgeError_UnsupportedKind() when unsupportedKind != null:
 return unsupportedKind(_that.kind);case PluginBridgeError_UnsupportedApi() when unsupportedApi != null:
-return unsupportedApi(_that.version);case PluginBridgeError_BadSignature() when badSignature != null:
+return unsupportedApi(_that.version);case PluginBridgeError_HostVersion() when hostVersion != null:
+return hostVersion(_that.current,_that.min,_that.max);case PluginBridgeError_BadSignature() when badSignature != null:
 return badSignature();case PluginBridgeError_ReservedPublisher() when reservedPublisher != null:
 return reservedPublisher();case PluginBridgeError_PublisherChanged() when publisherChanged != null:
 return publisherChanged();case PluginBridgeError_IdMismatch() when idMismatch != null:
@@ -242,7 +246,7 @@ return io(_that.detail);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  notInitialized,required TResult Function()  packageTooLarge,required TResult Function( String detail)  invalidArchive,required TResult Function( String path)  unsafePath,required TResult Function( String path)  duplicateEntry,required TResult Function( String name)  missingFile,required TResult Function( String detail)  invalidManifest,required TResult Function( String kind)  unsupportedKind,required TResult Function( int version)  unsupportedApi,required TResult Function()  badSignature,required TResult Function()  reservedPublisher,required TResult Function()  publisherChanged,required TResult Function( String expected,  String actual)  idMismatch,required TResult Function( String detail)  compileFailed,required TResult Function( String id)  notFound,required TResult Function( String id)  disabled,required TResult Function( String method)  unknownMethod,required TResult Function( String detail)  invalidArguments,required TResult Function( String permission)  permissionDenied,required TResult Function( String code,  String message)  appError,required TResult Function( String detail)  trap,required TResult Function()  deadlineExceeded,required TResult Function()  cancelled,required TResult Function( String detail)  invalidUiTree,required TResult Function()  permissionsChanged,required TResult Function( String id)  superseded,required TResult Function( String detail)  io,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  notInitialized,required TResult Function()  packageTooLarge,required TResult Function( String detail)  invalidArchive,required TResult Function( String path)  unsafePath,required TResult Function( String path)  duplicateEntry,required TResult Function( String name)  missingFile,required TResult Function( String detail)  invalidManifest,required TResult Function( String kind)  unsupportedKind,required TResult Function( int version)  unsupportedApi,required TResult Function( String current,  String? min,  String? max)  hostVersion,required TResult Function()  badSignature,required TResult Function()  reservedPublisher,required TResult Function()  publisherChanged,required TResult Function( String expected,  String actual)  idMismatch,required TResult Function( String detail)  compileFailed,required TResult Function( String id)  notFound,required TResult Function( String id)  disabled,required TResult Function( String method)  unknownMethod,required TResult Function( String detail)  invalidArguments,required TResult Function( String permission)  permissionDenied,required TResult Function( String code,  String message)  appError,required TResult Function( String detail)  trap,required TResult Function()  deadlineExceeded,required TResult Function()  cancelled,required TResult Function( String detail)  invalidUiTree,required TResult Function()  permissionsChanged,required TResult Function( String id)  superseded,required TResult Function( String detail)  io,}) {final _that = this;
 switch (_that) {
 case PluginBridgeError_NotInitialized():
 return notInitialized();case PluginBridgeError_PackageTooLarge():
@@ -253,7 +257,8 @@ return duplicateEntry(_that.path);case PluginBridgeError_MissingFile():
 return missingFile(_that.name);case PluginBridgeError_InvalidManifest():
 return invalidManifest(_that.detail);case PluginBridgeError_UnsupportedKind():
 return unsupportedKind(_that.kind);case PluginBridgeError_UnsupportedApi():
-return unsupportedApi(_that.version);case PluginBridgeError_BadSignature():
+return unsupportedApi(_that.version);case PluginBridgeError_HostVersion():
+return hostVersion(_that.current,_that.min,_that.max);case PluginBridgeError_BadSignature():
 return badSignature();case PluginBridgeError_ReservedPublisher():
 return reservedPublisher();case PluginBridgeError_PublisherChanged():
 return publisherChanged();case PluginBridgeError_IdMismatch():
@@ -285,7 +290,7 @@ return io(_that.detail);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  notInitialized,TResult? Function()?  packageTooLarge,TResult? Function( String detail)?  invalidArchive,TResult? Function( String path)?  unsafePath,TResult? Function( String path)?  duplicateEntry,TResult? Function( String name)?  missingFile,TResult? Function( String detail)?  invalidManifest,TResult? Function( String kind)?  unsupportedKind,TResult? Function( int version)?  unsupportedApi,TResult? Function()?  badSignature,TResult? Function()?  reservedPublisher,TResult? Function()?  publisherChanged,TResult? Function( String expected,  String actual)?  idMismatch,TResult? Function( String detail)?  compileFailed,TResult? Function( String id)?  notFound,TResult? Function( String id)?  disabled,TResult? Function( String method)?  unknownMethod,TResult? Function( String detail)?  invalidArguments,TResult? Function( String permission)?  permissionDenied,TResult? Function( String code,  String message)?  appError,TResult? Function( String detail)?  trap,TResult? Function()?  deadlineExceeded,TResult? Function()?  cancelled,TResult? Function( String detail)?  invalidUiTree,TResult? Function()?  permissionsChanged,TResult? Function( String id)?  superseded,TResult? Function( String detail)?  io,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  notInitialized,TResult? Function()?  packageTooLarge,TResult? Function( String detail)?  invalidArchive,TResult? Function( String path)?  unsafePath,TResult? Function( String path)?  duplicateEntry,TResult? Function( String name)?  missingFile,TResult? Function( String detail)?  invalidManifest,TResult? Function( String kind)?  unsupportedKind,TResult? Function( int version)?  unsupportedApi,TResult? Function( String current,  String? min,  String? max)?  hostVersion,TResult? Function()?  badSignature,TResult? Function()?  reservedPublisher,TResult? Function()?  publisherChanged,TResult? Function( String expected,  String actual)?  idMismatch,TResult? Function( String detail)?  compileFailed,TResult? Function( String id)?  notFound,TResult? Function( String id)?  disabled,TResult? Function( String method)?  unknownMethod,TResult? Function( String detail)?  invalidArguments,TResult? Function( String permission)?  permissionDenied,TResult? Function( String code,  String message)?  appError,TResult? Function( String detail)?  trap,TResult? Function()?  deadlineExceeded,TResult? Function()?  cancelled,TResult? Function( String detail)?  invalidUiTree,TResult? Function()?  permissionsChanged,TResult? Function( String id)?  superseded,TResult? Function( String detail)?  io,}) {final _that = this;
 switch (_that) {
 case PluginBridgeError_NotInitialized() when notInitialized != null:
 return notInitialized();case PluginBridgeError_PackageTooLarge() when packageTooLarge != null:
@@ -296,7 +301,8 @@ return duplicateEntry(_that.path);case PluginBridgeError_MissingFile() when miss
 return missingFile(_that.name);case PluginBridgeError_InvalidManifest() when invalidManifest != null:
 return invalidManifest(_that.detail);case PluginBridgeError_UnsupportedKind() when unsupportedKind != null:
 return unsupportedKind(_that.kind);case PluginBridgeError_UnsupportedApi() when unsupportedApi != null:
-return unsupportedApi(_that.version);case PluginBridgeError_BadSignature() when badSignature != null:
+return unsupportedApi(_that.version);case PluginBridgeError_HostVersion() when hostVersion != null:
+return hostVersion(_that.current,_that.min,_that.max);case PluginBridgeError_BadSignature() when badSignature != null:
 return badSignature();case PluginBridgeError_ReservedPublisher() when reservedPublisher != null:
 return reservedPublisher();case PluginBridgeError_PublisherChanged() when publisherChanged != null:
 return publisherChanged();case PluginBridgeError_IdMismatch() when idMismatch != null:
@@ -856,6 +862,78 @@ class _$PluginBridgeError_UnsupportedApiCopyWithImpl<$Res>
   return _then(PluginBridgeError_UnsupportedApi(
 version: null == version ? _self.version : version // ignore: cast_nullable_to_non_nullable
 as int,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginBridgeError_HostVersion extends PluginBridgeError {
+  const PluginBridgeError_HostVersion({required this.current, this.min, this.max}): super._();
+  
+
+ final  String current;
+ final  String? min;
+ final  String? max;
+
+/// Create a copy of PluginBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginBridgeError_HostVersionCopyWith<PluginBridgeError_HostVersion> get copyWith => _$PluginBridgeError_HostVersionCopyWithImpl<PluginBridgeError_HostVersion>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginBridgeError_HostVersion&&(identical(other.current, current) || other.current == current)&&(identical(other.min, min) || other.min == min)&&(identical(other.max, max) || other.max == max));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,current,min,max);
+}
+
+@override
+String toString() {
+    return 'PluginBridgeError.hostVersion(current: $current, min: $min, max: $max)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginBridgeError_HostVersionCopyWith<$Res> implements $PluginBridgeErrorCopyWith<$Res> {
+  factory $PluginBridgeError_HostVersionCopyWith(PluginBridgeError_HostVersion value, $Res Function(PluginBridgeError_HostVersion) _then) = _$PluginBridgeError_HostVersionCopyWithImpl;
+@useResult
+$Res call({
+ String current, String? min, String? max
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginBridgeError_HostVersionCopyWithImpl<$Res>
+    implements $PluginBridgeError_HostVersionCopyWith<$Res> {
+  _$PluginBridgeError_HostVersionCopyWithImpl(this._self, this._then);
+
+  final PluginBridgeError_HostVersion _self;
+  final $Res Function(PluginBridgeError_HostVersion) _then;
+
+/// Create a copy of PluginBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? current = null,Object? min = freezed,Object? max = freezed,}) {
+  return _then(PluginBridgeError_HostVersion(
+current: null == current ? _self.current : current // ignore: cast_nullable_to_non_nullable
+as String,min: freezed == min ? _self.min : min // ignore: cast_nullable_to_non_nullable
+as String?,max: freezed == max ? _self.max : max // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 
@@ -1877,7 +1955,7 @@ as String,
 /// @nodoc
 mixin _$PluginHookEvent {
 
- String get serverId; String get transport;
+ String get serverId;
 /// Create a copy of PluginHookEvent
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -1889,20 +1967,20 @@ $PluginHookEventCopyWith<PluginHookEvent> get copyWith => _$PluginHookEventCopyW
 @override
 bool operator ==(Object other) {
   final _this = this as PluginHookEvent;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginHookEvent&&(identical(other.serverId, _this.serverId) || other.serverId == _this.serverId)&&(identical(other.transport, _this.transport) || other.transport == _this.transport));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginHookEvent&&(identical(other.serverId, _this.serverId) || other.serverId == _this.serverId));
 }
 
 
 @override
 int get hashCode {
   final _this = this as PluginHookEvent;
-  return Object.hash(runtimeType,_this.serverId,_this.transport);
+  return Object.hash(runtimeType,_this.serverId);
 }
 
 @override
 String toString() {
   final _this = this as PluginHookEvent;
-  return 'PluginHookEvent(serverId: ${_this.serverId}, transport: ${_this.transport})';
+  return 'PluginHookEvent(serverId: ${_this.serverId})';
 }
 
 
@@ -1913,7 +1991,7 @@ abstract mixin class $PluginHookEventCopyWith<$Res>  {
   factory $PluginHookEventCopyWith(PluginHookEvent value, $Res Function(PluginHookEvent) _then) = _$PluginHookEventCopyWithImpl;
 @useResult
 $Res call({
- String serverId, String transport
+ String serverId
 });
 
 
@@ -1930,10 +2008,9 @@ class _$PluginHookEventCopyWithImpl<$Res>
 
 /// Create a copy of PluginHookEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? serverId = null,Object? transport = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? serverId = null,}) {
   return _then(_self.copyWith(
 serverId: null == serverId ? _self.serverId : serverId // ignore: cast_nullable_to_non_nullable
-as String,transport: null == transport ? _self.transport : transport // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }
@@ -1955,12 +2032,16 @@ extension PluginHookEventPatterns on PluginHookEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PluginHookEvent_ServerConnected value)?  serverConnected,TResult Function( PluginHookEvent_ServerStatus value)?  serverStatus,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PluginHookEvent_ServerConnected value)?  serverConnected,TResult Function( PluginHookEvent_ServerStatus value)?  serverStatus,TResult Function( PluginHookEvent_ServerDisconnected value)?  serverDisconnected,TResult Function( PluginHookEvent_ServerError value)?  serverError,TResult Function( PluginHookEvent_ServerAdded value)?  serverAdded,TResult Function( PluginHookEvent_ServerRemoved value)?  serverRemoved,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case PluginHookEvent_ServerConnected() when serverConnected != null:
 return serverConnected(_that);case PluginHookEvent_ServerStatus() when serverStatus != null:
-return serverStatus(_that);case _:
+return serverStatus(_that);case PluginHookEvent_ServerDisconnected() when serverDisconnected != null:
+return serverDisconnected(_that);case PluginHookEvent_ServerError() when serverError != null:
+return serverError(_that);case PluginHookEvent_ServerAdded() when serverAdded != null:
+return serverAdded(_that);case PluginHookEvent_ServerRemoved() when serverRemoved != null:
+return serverRemoved(_that);case _:
   return orElse();
 
 }
@@ -1978,12 +2059,16 @@ return serverStatus(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PluginHookEvent_ServerConnected value)  serverConnected,required TResult Function( PluginHookEvent_ServerStatus value)  serverStatus,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PluginHookEvent_ServerConnected value)  serverConnected,required TResult Function( PluginHookEvent_ServerStatus value)  serverStatus,required TResult Function( PluginHookEvent_ServerDisconnected value)  serverDisconnected,required TResult Function( PluginHookEvent_ServerError value)  serverError,required TResult Function( PluginHookEvent_ServerAdded value)  serverAdded,required TResult Function( PluginHookEvent_ServerRemoved value)  serverRemoved,}){
 final _that = this;
 switch (_that) {
 case PluginHookEvent_ServerConnected():
 return serverConnected(_that);case PluginHookEvent_ServerStatus():
-return serverStatus(_that);}
+return serverStatus(_that);case PluginHookEvent_ServerDisconnected():
+return serverDisconnected(_that);case PluginHookEvent_ServerError():
+return serverError(_that);case PluginHookEvent_ServerAdded():
+return serverAdded(_that);case PluginHookEvent_ServerRemoved():
+return serverRemoved(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -1997,12 +2082,16 @@ return serverStatus(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PluginHookEvent_ServerConnected value)?  serverConnected,TResult? Function( PluginHookEvent_ServerStatus value)?  serverStatus,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PluginHookEvent_ServerConnected value)?  serverConnected,TResult? Function( PluginHookEvent_ServerStatus value)?  serverStatus,TResult? Function( PluginHookEvent_ServerDisconnected value)?  serverDisconnected,TResult? Function( PluginHookEvent_ServerError value)?  serverError,TResult? Function( PluginHookEvent_ServerAdded value)?  serverAdded,TResult? Function( PluginHookEvent_ServerRemoved value)?  serverRemoved,}){
 final _that = this;
 switch (_that) {
 case PluginHookEvent_ServerConnected() when serverConnected != null:
 return serverConnected(_that);case PluginHookEvent_ServerStatus() when serverStatus != null:
-return serverStatus(_that);case _:
+return serverStatus(_that);case PluginHookEvent_ServerDisconnected() when serverDisconnected != null:
+return serverDisconnected(_that);case PluginHookEvent_ServerError() when serverError != null:
+return serverError(_that);case PluginHookEvent_ServerAdded() when serverAdded != null:
+return serverAdded(_that);case PluginHookEvent_ServerRemoved() when serverRemoved != null:
+return serverRemoved(_that);case _:
   return null;
 
 }
@@ -2019,11 +2108,15 @@ return serverStatus(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String serverId,  String transport)?  serverConnected,TResult Function( String serverId,  String transport)?  serverStatus,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String serverId,  String transport)?  serverConnected,TResult Function( String serverId,  String transport)?  serverStatus,TResult Function( String serverId,  PluginDisconnectReason reason)?  serverDisconnected,TResult Function( String serverId,  PluginServerErrorKind error)?  serverError,TResult Function( String serverId)?  serverAdded,TResult Function( String serverId)?  serverRemoved,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case PluginHookEvent_ServerConnected() when serverConnected != null:
 return serverConnected(_that.serverId,_that.transport);case PluginHookEvent_ServerStatus() when serverStatus != null:
-return serverStatus(_that.serverId,_that.transport);case _:
+return serverStatus(_that.serverId,_that.transport);case PluginHookEvent_ServerDisconnected() when serverDisconnected != null:
+return serverDisconnected(_that.serverId,_that.reason);case PluginHookEvent_ServerError() when serverError != null:
+return serverError(_that.serverId,_that.error);case PluginHookEvent_ServerAdded() when serverAdded != null:
+return serverAdded(_that.serverId);case PluginHookEvent_ServerRemoved() when serverRemoved != null:
+return serverRemoved(_that.serverId);case _:
   return orElse();
 
 }
@@ -2041,11 +2134,15 @@ return serverStatus(_that.serverId,_that.transport);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String serverId,  String transport)  serverConnected,required TResult Function( String serverId,  String transport)  serverStatus,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String serverId,  String transport)  serverConnected,required TResult Function( String serverId,  String transport)  serverStatus,required TResult Function( String serverId,  PluginDisconnectReason reason)  serverDisconnected,required TResult Function( String serverId,  PluginServerErrorKind error)  serverError,required TResult Function( String serverId)  serverAdded,required TResult Function( String serverId)  serverRemoved,}) {final _that = this;
 switch (_that) {
 case PluginHookEvent_ServerConnected():
 return serverConnected(_that.serverId,_that.transport);case PluginHookEvent_ServerStatus():
-return serverStatus(_that.serverId,_that.transport);}
+return serverStatus(_that.serverId,_that.transport);case PluginHookEvent_ServerDisconnected():
+return serverDisconnected(_that.serverId,_that.reason);case PluginHookEvent_ServerError():
+return serverError(_that.serverId,_that.error);case PluginHookEvent_ServerAdded():
+return serverAdded(_that.serverId);case PluginHookEvent_ServerRemoved():
+return serverRemoved(_that.serverId);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -2059,11 +2156,15 @@ return serverStatus(_that.serverId,_that.transport);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String serverId,  String transport)?  serverConnected,TResult? Function( String serverId,  String transport)?  serverStatus,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String serverId,  String transport)?  serverConnected,TResult? Function( String serverId,  String transport)?  serverStatus,TResult? Function( String serverId,  PluginDisconnectReason reason)?  serverDisconnected,TResult? Function( String serverId,  PluginServerErrorKind error)?  serverError,TResult? Function( String serverId)?  serverAdded,TResult? Function( String serverId)?  serverRemoved,}) {final _that = this;
 switch (_that) {
 case PluginHookEvent_ServerConnected() when serverConnected != null:
 return serverConnected(_that.serverId,_that.transport);case PluginHookEvent_ServerStatus() when serverStatus != null:
-return serverStatus(_that.serverId,_that.transport);case _:
+return serverStatus(_that.serverId,_that.transport);case PluginHookEvent_ServerDisconnected() when serverDisconnected != null:
+return serverDisconnected(_that.serverId,_that.reason);case PluginHookEvent_ServerError() when serverError != null:
+return serverError(_that.serverId,_that.error);case PluginHookEvent_ServerAdded() when serverAdded != null:
+return serverAdded(_that.serverId);case PluginHookEvent_ServerRemoved() when serverRemoved != null:
+return serverRemoved(_that.serverId);case _:
   return null;
 
 }
@@ -2079,7 +2180,7 @@ class PluginHookEvent_ServerConnected extends PluginHookEvent {
   
 
 @override final  String serverId;
-@override final  String transport;
+ final  String transport;
 
 /// Create a copy of PluginHookEvent
 /// with the given fields replaced by the non-null parameter values.
@@ -2149,7 +2250,7 @@ class PluginHookEvent_ServerStatus extends PluginHookEvent {
   
 
 @override final  String serverId;
-@override final  String transport;
+ final  String transport;
 
 /// Create a copy of PluginHookEvent
 /// with the given fields replaced by the non-null parameter values.
@@ -2204,6 +2305,282 @@ class _$PluginHookEvent_ServerStatusCopyWithImpl<$Res>
   return _then(PluginHookEvent_ServerStatus(
 serverId: null == serverId ? _self.serverId : serverId // ignore: cast_nullable_to_non_nullable
 as String,transport: null == transport ? _self.transport : transport // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginHookEvent_ServerDisconnected extends PluginHookEvent {
+  const PluginHookEvent_ServerDisconnected({required this.serverId, required this.reason}): super._();
+  
+
+@override final  String serverId;
+ final  PluginDisconnectReason reason;
+
+/// Create a copy of PluginHookEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginHookEvent_ServerDisconnectedCopyWith<PluginHookEvent_ServerDisconnected> get copyWith => _$PluginHookEvent_ServerDisconnectedCopyWithImpl<PluginHookEvent_ServerDisconnected>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginHookEvent_ServerDisconnected&&(identical(other.serverId, serverId) || other.serverId == serverId)&&(identical(other.reason, reason) || other.reason == reason));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,serverId,reason);
+}
+
+@override
+String toString() {
+    return 'PluginHookEvent.serverDisconnected(serverId: $serverId, reason: $reason)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginHookEvent_ServerDisconnectedCopyWith<$Res> implements $PluginHookEventCopyWith<$Res> {
+  factory $PluginHookEvent_ServerDisconnectedCopyWith(PluginHookEvent_ServerDisconnected value, $Res Function(PluginHookEvent_ServerDisconnected) _then) = _$PluginHookEvent_ServerDisconnectedCopyWithImpl;
+@override @useResult
+$Res call({
+ String serverId, PluginDisconnectReason reason
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginHookEvent_ServerDisconnectedCopyWithImpl<$Res>
+    implements $PluginHookEvent_ServerDisconnectedCopyWith<$Res> {
+  _$PluginHookEvent_ServerDisconnectedCopyWithImpl(this._self, this._then);
+
+  final PluginHookEvent_ServerDisconnected _self;
+  final $Res Function(PluginHookEvent_ServerDisconnected) _then;
+
+/// Create a copy of PluginHookEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? serverId = null,Object? reason = null,}) {
+  return _then(PluginHookEvent_ServerDisconnected(
+serverId: null == serverId ? _self.serverId : serverId // ignore: cast_nullable_to_non_nullable
+as String,reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
+as PluginDisconnectReason,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginHookEvent_ServerError extends PluginHookEvent {
+  const PluginHookEvent_ServerError({required this.serverId, required this.error}): super._();
+  
+
+@override final  String serverId;
+ final  PluginServerErrorKind error;
+
+/// Create a copy of PluginHookEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginHookEvent_ServerErrorCopyWith<PluginHookEvent_ServerError> get copyWith => _$PluginHookEvent_ServerErrorCopyWithImpl<PluginHookEvent_ServerError>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginHookEvent_ServerError&&(identical(other.serverId, serverId) || other.serverId == serverId)&&(identical(other.error, error) || other.error == error));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,serverId,error);
+}
+
+@override
+String toString() {
+    return 'PluginHookEvent.serverError(serverId: $serverId, error: $error)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginHookEvent_ServerErrorCopyWith<$Res> implements $PluginHookEventCopyWith<$Res> {
+  factory $PluginHookEvent_ServerErrorCopyWith(PluginHookEvent_ServerError value, $Res Function(PluginHookEvent_ServerError) _then) = _$PluginHookEvent_ServerErrorCopyWithImpl;
+@override @useResult
+$Res call({
+ String serverId, PluginServerErrorKind error
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginHookEvent_ServerErrorCopyWithImpl<$Res>
+    implements $PluginHookEvent_ServerErrorCopyWith<$Res> {
+  _$PluginHookEvent_ServerErrorCopyWithImpl(this._self, this._then);
+
+  final PluginHookEvent_ServerError _self;
+  final $Res Function(PluginHookEvent_ServerError) _then;
+
+/// Create a copy of PluginHookEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? serverId = null,Object? error = null,}) {
+  return _then(PluginHookEvent_ServerError(
+serverId: null == serverId ? _self.serverId : serverId // ignore: cast_nullable_to_non_nullable
+as String,error: null == error ? _self.error : error // ignore: cast_nullable_to_non_nullable
+as PluginServerErrorKind,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginHookEvent_ServerAdded extends PluginHookEvent {
+  const PluginHookEvent_ServerAdded({required this.serverId}): super._();
+  
+
+@override final  String serverId;
+
+/// Create a copy of PluginHookEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginHookEvent_ServerAddedCopyWith<PluginHookEvent_ServerAdded> get copyWith => _$PluginHookEvent_ServerAddedCopyWithImpl<PluginHookEvent_ServerAdded>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginHookEvent_ServerAdded&&(identical(other.serverId, serverId) || other.serverId == serverId));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,serverId);
+}
+
+@override
+String toString() {
+    return 'PluginHookEvent.serverAdded(serverId: $serverId)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginHookEvent_ServerAddedCopyWith<$Res> implements $PluginHookEventCopyWith<$Res> {
+  factory $PluginHookEvent_ServerAddedCopyWith(PluginHookEvent_ServerAdded value, $Res Function(PluginHookEvent_ServerAdded) _then) = _$PluginHookEvent_ServerAddedCopyWithImpl;
+@override @useResult
+$Res call({
+ String serverId
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginHookEvent_ServerAddedCopyWithImpl<$Res>
+    implements $PluginHookEvent_ServerAddedCopyWith<$Res> {
+  _$PluginHookEvent_ServerAddedCopyWithImpl(this._self, this._then);
+
+  final PluginHookEvent_ServerAdded _self;
+  final $Res Function(PluginHookEvent_ServerAdded) _then;
+
+/// Create a copy of PluginHookEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? serverId = null,}) {
+  return _then(PluginHookEvent_ServerAdded(
+serverId: null == serverId ? _self.serverId : serverId // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginHookEvent_ServerRemoved extends PluginHookEvent {
+  const PluginHookEvent_ServerRemoved({required this.serverId}): super._();
+  
+
+@override final  String serverId;
+
+/// Create a copy of PluginHookEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginHookEvent_ServerRemovedCopyWith<PluginHookEvent_ServerRemoved> get copyWith => _$PluginHookEvent_ServerRemovedCopyWithImpl<PluginHookEvent_ServerRemoved>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginHookEvent_ServerRemoved&&(identical(other.serverId, serverId) || other.serverId == serverId));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,serverId);
+}
+
+@override
+String toString() {
+    return 'PluginHookEvent.serverRemoved(serverId: $serverId)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginHookEvent_ServerRemovedCopyWith<$Res> implements $PluginHookEventCopyWith<$Res> {
+  factory $PluginHookEvent_ServerRemovedCopyWith(PluginHookEvent_ServerRemoved value, $Res Function(PluginHookEvent_ServerRemoved) _then) = _$PluginHookEvent_ServerRemovedCopyWithImpl;
+@override @useResult
+$Res call({
+ String serverId
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginHookEvent_ServerRemovedCopyWithImpl<$Res>
+    implements $PluginHookEvent_ServerRemovedCopyWith<$Res> {
+  _$PluginHookEvent_ServerRemovedCopyWithImpl(this._self, this._then);
+
+  final PluginHookEvent_ServerRemoved _self;
+  final $Res Function(PluginHookEvent_ServerRemoved) _then;
+
+/// Create a copy of PluginHookEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? serverId = null,}) {
+  return _then(PluginHookEvent_ServerRemoved(
+serverId: null == serverId ? _self.serverId : serverId // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }

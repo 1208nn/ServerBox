@@ -7076,6 +7076,16 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'Потрібен ServerBox $version або новіший';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'Працює лише з ServerBox до версії $version включно';
+  }
+
+  @override
   String get pluginErrBadSignature => 'Недійсний підпис пакунка';
 
   @override
@@ -7105,6 +7115,20 @@ class AppLocalizationsUk extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return 'Плагін вимкнено: $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return 'Вимкнено після повторних збоїв: $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => 'аварійне завершення';
+
+  @override
+  String get pluginFaultCpu => 'надмірне навантаження на процесор';
+
+  @override
+  String get pluginFaultTimeout => 'перевищено час очікування';
 
   @override
   String pluginErrUnknownMethod(String method) {

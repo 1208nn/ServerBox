@@ -6662,6 +6662,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return '需要 ServerBox $version 或更高版本';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return '仅支持 ServerBox $version 及更早版本';
+  }
+
+  @override
   String get pluginErrBadSignature => '插件包签名无效';
 
   @override
@@ -6689,6 +6699,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return '插件已禁用：$id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return '因连续失败已自动停用：$reason';
+  }
+
+  @override
+  String get pluginFaultTrap => '运行崩溃';
+
+  @override
+  String get pluginFaultCpu => '占用 CPU 过多';
+
+  @override
+  String get pluginFaultTimeout => '运行超时';
 
   @override
   String pluginErrUnknownMethod(String method) {
@@ -13906,6 +13930,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return '需要 ServerBox $version 或更新版本';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return '僅支援 ServerBox $version 及更早版本';
+  }
+
+  @override
   String get pluginErrBadSignature => '套件簽章無效';
 
   @override
@@ -13933,6 +13967,20 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String pluginErrDisabled(String id) {
     return '外掛已停用：$id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return '因連續失敗已自動停用：$reason';
+  }
+
+  @override
+  String get pluginFaultTrap => '執行崩潰';
+
+  @override
+  String get pluginFaultCpu => '佔用過多 CPU';
+
+  @override
+  String get pluginFaultTimeout => '執行逾時';
 
   @override
   String pluginErrUnknownMethod(String method) {

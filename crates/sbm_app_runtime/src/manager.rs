@@ -14,12 +14,13 @@ use thiserror::Error;
 use tokio::sync::{broadcast, watch};
 use wasmtime::Engine;
 
+use crate::breaker::{Breaker, Tripped};
 use crate::engine::{atomic_write_unique, cache_path_for, remove_cached_component, shared_engine};
-use crate::hooks::{HookEvent, HookKind};
+use crate::hooks::{HookEvent, HookKind, discovery_backoff, settle_subscription};
 use crate::image::{MAX_PLUGIN_ASSET_BYTES, MAX_PLUGIN_ICON_BYTES};
 use crate::metrics::MetricStore;
 use crate::package::{
-    LoadedPackage, MAX_PACKAGE_BYTES, Manifest, PackageError, load_dev_dir, load_fsba, read_bounded,
+    Host, LoadedPackage, MAX_PACKAGE_BYTES, Manifest, PackageError, load_dev_dir, load_fsba, read_bounded,
     read_dev_dir_image_asset, read_file_bounded, read_fsba_image_asset,
 };
 use crate::probes::{
@@ -126,8 +127,6 @@ pub enum PluginSource {
 
 const CACHED_META_SCHEMA_VERSION: u32 = 4;
 const CACHED_META_RUNTIME_ABI: &str = concat!(env!("CARGO_PKG_VERSION"), ":wit-app-0.1.0");
-const HOOK_RETRY_BASE_BACKOFF: Duration = Duration::from_secs(30);
-const HOOK_RETRY_MAX_BACKOFF: Duration = Duration::from_secs(300);
 
 /// Cached manifest and export metadata persisted inside `registry.json` so
 /// cold startup can list installed plugins immediately without deserializing
@@ -195,6 +194,9 @@ struct RegistryRecord {
     id: String,
     source: PluginSource,
     enabled: bool,
+    /// Why it was turned off, when it was not a person who did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tripped: Option<Tripped>,
     #[serde(default)]
     approved_permissions: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -267,6 +269,9 @@ pub struct PluginSnapshot {
     pub wasm_digest: String,
     pub generation: u64,
     pub enabled: bool,
+    /// Set when it was turned off for failing over and over, until it is turned
+    /// on again or replaced.
+    pub tripped: Option<Tripped>,
     pub is_dev: bool,
     pub has_native_ui: bool,
     pub has_server_card: bool,
@@ -457,6 +462,13 @@ impl LazyBackend {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CallIdentity {
+    reg_id: u64,
+    generation: u64,
+    enable_epoch: u64,
+}
+
 struct LivePlugin {
     reg_id: u64,
     manifest: Manifest,
@@ -474,6 +486,11 @@ struct LivePlugin {
     has_hooks: bool,
     methods: Vec<ExportedMethod>,
     enabled: bool,
+    /// Incremented on every enable/disable toggle so stale outcomes or trips
+    /// from a previous enabled lifetime cannot affect a re-enabled plugin.
+    enable_epoch: u64,
+    breaker: Breaker,
+    tripped: Option<Tripped>,
     approved_permissions: Vec<String>,
     generation: u64,
     backend: Arc<LazyBackend>,
@@ -491,6 +508,14 @@ struct LivePlugin {
 }
 
 impl LivePlugin {
+    fn call_identity(&self) -> CallIdentity {
+        CallIdentity {
+            reg_id: self.reg_id,
+            generation: self.generation,
+            enable_epoch: self.enable_epoch,
+        }
+    }
+
     fn cached_meta(&self) -> Option<CachedPluginMeta> {
         if !matches!(self.source, PluginSource::Installed { .. }) {
             return None;
@@ -518,6 +543,7 @@ impl LivePlugin {
             id: self.manifest.id(),
             source: self.source.clone(),
             enabled: self.enabled,
+            tripped: self.tripped,
             approved_permissions: self.approved_permissions.clone(),
             signer: self.signer.clone(),
             cached_meta: self.cached_meta(),
@@ -567,6 +593,7 @@ impl LivePlugin {
             wasm_digest: self.wasm_digest.clone(),
             generation: self.generation,
             enabled: self.enabled,
+            tripped: self.tripped,
             is_dev,
             has_native_ui: self.has_native_ui,
             has_server_card: self.has_server_card,
@@ -637,6 +664,9 @@ fn permission_sets_equal(a: &[String], b: &[String]) -> bool {
 /// isolated invocation.
 pub struct PluginManager {
     root: PathBuf,
+    /// This host, for `minHostVersion`/`maxHostVersion`; unknown in tests that
+    /// do not ask.
+    host: Option<Host>,
     engine: Engine,
     state: Mutex<RegistryState>,
     /// Serializes state commits and `registry.json` persistence so concurrent
@@ -679,6 +709,16 @@ fn check_expected_state(
     Ok(())
 }
 
+/// Runs [work], which waits for a disk, without holding up what else is on the
+/// async worker it is called from.
+fn off_worker<T>(work: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(runtime) if runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(work),
+        // The one thread there is, or none of a runtime.
+        _ => work(),
+    }
+}
+
 impl PluginManager {
     pub fn new(root: PathBuf) -> Result<Self, ManagerError> {
         Self::with_engine(root, shared_engine().clone())
@@ -698,6 +738,7 @@ impl PluginManager {
         let (events, _) = broadcast::channel(64);
         let mgr = Self {
             root,
+            host: None,
             engine,
             state: Mutex::new(RegistryState::new()),
             commit_lock: Mutex::new(()),
@@ -708,6 +749,16 @@ impl PluginManager {
         };
         mgr.restore_from_disk();
         Ok(mgr)
+    }
+
+    /// The host packages have to run on to be installed or updated.
+    pub fn with_host(mut self, host: Host) -> Self {
+        self.host = Some(host);
+        self
+    }
+
+    fn check_host(host: Option<Host>, pkg: &LoadedPackage) -> Result<(), PackageError> {
+        host.map_or(Ok(()), |host| pkg.manifest.check_host_version(host))
     }
 
     /// Returns the shared host [`MetricStore`] backing `sbm:app/metrics`.
@@ -797,6 +848,9 @@ impl PluginManager {
                         has_hooks: meta.has_hooks,
                         methods: meta.methods.clone(),
                         enabled: rec.enabled,
+                        enable_epoch: 1,
+                        breaker: Breaker::default(),
+                        tripped: rec.tripped,
                         approved_permissions: rec.approved_permissions,
                         generation: 1,
                         backend: lazy,
@@ -979,6 +1033,9 @@ impl PluginManager {
                                 has_hooks,
                                 methods,
                                 enabled: rec.enabled,
+                                enable_epoch: 1,
+                                breaker: Breaker::default(),
+                                tripped: rec.tripped,
                                 approved_permissions: rec.approved_permissions,
                                 generation: 1,
                                 backend: lazy,
@@ -1083,14 +1140,18 @@ impl PluginManager {
     }
 
     /// Inspects a `.fsba` archive without installing or compiling it.
-    pub fn inspect_fsba(bytes: &[u8], locale: &str) -> Result<PackagePreview, ManagerError> {
+    /// A package [host] cannot run is refused here, before anyone is asked to
+    /// approve it.
+    pub fn inspect_fsba(bytes: &[u8], locale: &str, host: Option<Host>) -> Result<PackagePreview, ManagerError> {
         let pkg = load_fsba(bytes)?;
+        Self::check_host(host, &pkg)?;
         Ok(preview_of(&pkg, locale))
     }
 
     /// Inspects a local development directory without mounting or compiling it.
-    pub fn inspect_dev_dir(dir: &Path, locale: &str) -> Result<PackagePreview, ManagerError> {
+    pub fn inspect_dev_dir(dir: &Path, locale: &str, host: Option<Host>) -> Result<PackagePreview, ManagerError> {
         let pkg = load_dev_dir(dir)?;
+        Self::check_host(host, &pkg)?;
         Ok(preview_of(&pkg, locale))
     }
 
@@ -1214,6 +1275,7 @@ impl PluginManager {
         expected_state: Option<&ExpectedInstallState>,
     ) -> Result<PluginSnapshot, ManagerError> {
         let pkg = load_fsba(bytes)?;
+        Self::check_host(self.host, &pkg)?;
         if approve_permissions {
             if let Some(reviewed) = reviewed_permissions
                 && !permission_sets_equal(&pkg.manifest.permissions, reviewed)
@@ -1299,6 +1361,7 @@ impl PluginManager {
         reviewed_http_allow: Option<&[String]>,
     ) -> Result<PluginSnapshot, ManagerError> {
         let pkg = load_dev_dir(&dir)?;
+        Self::check_host(self.host, &pkg)?;
         if approve_permissions {
             if let Some(reviewed) = reviewed_permissions
                 && !permission_sets_equal(&pkg.manifest.permissions, reviewed)
@@ -1361,7 +1424,8 @@ impl PluginManager {
         };
         let loaded = match &source {
             PluginSource::Installed { file } => read_fsba_with_fingerprint(file),
-            PluginSource::DevDir { dir } => load_dev_dir(dir).map(|pkg| (pkg, None)),
+            PluginSource::DevDir { dir } => load_dev_dir(dir)
+                .and_then(|pkg| Self::check_host(self.host, &pkg).map(|()| (pkg, None))),
         };
         let (pkg, file_fp) = match loaded {
             Ok(pair) => pair,
@@ -1552,7 +1616,7 @@ impl PluginManager {
             let (generation, enabled, prev_approved, prev_exec_allow, prev_http_allow) = match prev {
                 Some(p) => (
                     p.generation + 1,
-                    p.enabled,
+                    p.enabled || p.tripped.is_some(),
                     p.approved_permissions.clone(),
                     Some(p.manifest.exec_allow.as_slice()),
                     Some(p.manifest.http_allow.as_slice()),
@@ -1560,7 +1624,7 @@ impl PluginManager {
                 None => match st.unresolved.get(&id) {
                     Some(u) => (
                         1,
-                        u.record.enabled,
+                        u.record.enabled || u.record.tripped.is_some(),
                         if u.signer_verified {
                             u.record.approved_permissions.clone()
                         } else {
@@ -1641,6 +1705,7 @@ impl PluginManager {
                     id: id.clone(),
                     source: source.clone(),
                     enabled,
+                    tripped: None,
                     approved_permissions: approved_permissions.clone(),
                     signer: pkg.signer.clone(),
                     cached_meta,
@@ -1730,6 +1795,9 @@ impl PluginManager {
                 has_hooks,
                 methods,
                 enabled,
+                enable_epoch: 1,
+                breaker: Breaker::default(),
+                tripped: None,
                 approved_permissions,
                 generation,
                 backend: lazy,
@@ -1816,6 +1884,8 @@ impl PluginManager {
             );
             let mut records = st.records();
             if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
+                // New code: what the old one did is not its fault.
+                rec.enabled |= rec.tripped.take().is_some();
                 rec.approved_permissions = approved_permissions.clone();
                 rec.signer = pkg.signer.clone();
                 rec.cached_meta = match &source {
@@ -1888,7 +1958,10 @@ impl PluginManager {
                 has_probes,
                 has_hooks,
                 methods,
-                enabled: prev.enabled,
+                enabled: prev.enabled || prev.tripped.is_some(),
+                enable_epoch: 1,
+                breaker: Breaker::default(),
+                tripped: None,
                 approved_permissions,
                 generation: prev.generation + 1,
                 backend: lazy,
@@ -1924,6 +1997,46 @@ impl PluginManager {
     }
 
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<(), ManagerError> {
+        self.switch(id, enabled, None, None)
+    }
+
+    /// Counts how a call of [id]'s [identity] ended, and turns the plugin off
+    /// once it keeps failing ([`crate::breaker`]).
+    fn note_outcome(
+        &self,
+        id: &str,
+        identity: CallIdentity,
+        entry: ExportKind,
+        outcome: Result<(), &InvokeError>,
+    ) {
+        let tripped = {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            match st.plugins.get_mut(id) {
+                Some(p) if p.call_identity() == identity && p.enabled => {
+                    p.breaker.record(entry, outcome)
+                }
+                _ => None,
+            }
+        };
+        if let Some(tripped) = tripped {
+            eprintln!("[sbm_app_runtime] {id} turned off: {tripped:?}");
+            // Its registration, generation, or enabled lifetime may have moved on.
+            if let Err(e) = off_worker(|| self.switch(id, false, Some(tripped), Some(identity))) {
+                eprintln!("[sbm_app_runtime] turning {id} off failed: {e}");
+            }
+        }
+    }
+
+    /// Turns [id] on or off; [tripped] is why, when it is the host's doing.
+    /// Only [identity] when named: nothing for a later registration, reload,
+    /// or re-enable.
+    fn switch(
+        &self,
+        id: &str,
+        enabled: bool,
+        tripped: Option<Tripped>,
+        identity: Option<CallIdentity>,
+    ) -> Result<(), ManagerError> {
         let _commit_guard = self.commit_lock.lock().unwrap_or_else(|e| e.into_inner());
         let records = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1931,16 +2044,27 @@ impl PluginManager {
                 .plugins
                 .get(id)
                 .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
-            if entry.enabled == enabled {
+            if entry.enabled == enabled
+                || identity.is_some_and(|expected| expected != entry.call_identity())
+            {
                 return Ok(());
             }
             let mut records = st.records();
             if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
                 rec.enabled = enabled;
+                rec.tripped = tripped;
             }
             records
         };
-        self.write_registry_records(records)?;
+        // Ordinary user toggles persist before mutating live state. An
+        // automatic circuit-breaker trip must still halt the live plugin even
+        // if disk persistence fails (e.g. disk full), so a failing plugin
+        // cannot keep running; subsequent writes persist the updated state.
+        let persist_err = match self.write_registry_records(records) {
+            Ok(()) => None,
+            Err(e) if tripped.is_some() && !enabled => Some(e),
+            Err(e) => return Err(e),
+        };
 
         let disabled_cleanup = {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1949,6 +2073,9 @@ impl PluginManager {
                 .get_mut(id)
                 .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
             entry.enabled = enabled;
+            entry.enable_epoch = entry.enable_epoch.wrapping_add(1);
+            entry.tripped = tripped;
+            entry.breaker = Breaker::default();
             if !enabled {
                 Some((entry.scope_cancel.clone(), entry.backend.get_loaded()))
             } else {
@@ -1971,7 +2098,10 @@ impl PluginManager {
             id: id.to_string(),
             enabled,
         });
-        Ok(())
+        match persist_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     pub fn remove(&self, id: &str) -> Result<(), ManagerError> {
@@ -2180,7 +2310,7 @@ impl PluginManager {
     where
         F: FnOnce(&InvocationPolicy, watch::Receiver<bool>) -> Arc<dyn AppHost>,
     {
-        let (lazy_backend, policy, scope_rx) = {
+        let (lazy_backend, policy, scope_rx, identity) = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let entry = st
                 .plugins
@@ -2197,6 +2327,7 @@ impl PluginManager {
                     http_allow: entry.manifest.http_allow.clone(),
                 },
                 entry.scope_cancel.subscribe(),
+                entry.call_identity(),
             )
         };
 
@@ -2205,25 +2336,11 @@ impl PluginManager {
         let backend =
             Self::resolve_backend_cancellable(lazy_backend, scope_rx, cancel_rx.clone()).await?;
 
-        let val = backend
+        let outcome = backend
             .invoke(kind, method, args, policy.permissions.clone(), host, Some(cancel_rx))
-            .await
-            .map_err(InvokeFailure::Invoke)?;
-        Ok((val, policy))
-    }
-
-    /// Maps a `hooks.subscribed()` error to either a deterministic cached empty
-    /// list or `None` when the failure is transient and should be retried later.
-    fn classify_hook_discovery_err(err: &InvokeError) -> Option<Vec<HookKind>> {
-        match err {
-            InvokeError::App(
-                AppError::Unavailable(_) | AppError::DeadlineExceeded | AppError::Cancelled,
-            ) => None,
-            InvokeError::App(_) | InvokeError::Trap(_) | InvokeError::InvalidArguments(_) => {
-                Some(Vec::new())
-            }
-            _ => None,
-        }
+            .await;
+        self.note_outcome(id, identity, kind, outcome.as_ref().map(|_| ()));
+        Ok((outcome.map_err(InvokeFailure::Invoke)?, policy))
     }
 
     fn cache_discovered_hooks(
@@ -2244,30 +2361,39 @@ impl PluginManager {
         }
     }
 
-    fn record_hook_discovery_failure(&self, id: &str, reg_id: u64, generation: u64, now: Instant) {
+    fn record_hook_discovery_failure(&self, id: &str, identity: CallIdentity, now: Instant) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(entry) = st.plugins.get_mut(id)
-            && entry.reg_id == reg_id
-            && entry.generation == generation
+            && entry.call_identity() == identity
             && entry.subscribed_hooks.is_none()
         {
             entry.hook_failures = entry.hook_failures.saturating_add(1);
-            let shift = entry.hook_failures.saturating_sub(1).min(4);
-            let delay = HOOK_RETRY_BASE_BACKOFF
-                .saturating_mul(1u32 << shift)
-                .min(HOOK_RETRY_MAX_BACKOFF);
-            entry.hook_retry_after = Some(now + delay);
+            entry.hook_retry_after = Some(now + discovery_backoff(entry.hook_failures));
         }
     }
 
     async fn query_plugin_hooks(
         backend: &ComponentBackend,
         cancel_rx: watch::Receiver<bool>,
-    ) -> Option<Vec<HookKind>> {
+    ) -> Result<Vec<HookKind>, InvokeError> {
         let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
-        match backend.hooks_subscribed(Vec::new(), host, Some(cancel_rx)).await {
-            Ok(h) => Some(h),
-            Err(ref e) => Self::classify_hook_discovery_err(e),
+        backend.hooks_subscribed(Vec::new(), host, Some(cancel_rx)).await
+    }
+
+    /// Takes in what [id] answered about its subscriptions, or that its backend
+    /// did not load ([answer] is none): kept, or asked again later.
+    fn note_hook_discovery(
+        &self,
+        id: &str,
+        identity: CallIdentity,
+        answer: Option<Result<Vec<HookKind>, InvokeError>>,
+    ) {
+        if let Some(answer) = &answer {
+            self.note_outcome(id, identity, ExportKind::Hook, answer.as_ref().map(|_| ()));
+        }
+        match answer.and_then(settle_subscription) {
+            Some(kinds) => self.cache_discovered_hooks(id, identity.reg_id, identity.generation, kinds),
+            None => self.record_hook_discovery_failure(id, identity, Instant::now()),
         }
     }
 
@@ -2288,8 +2414,7 @@ impl PluginManager {
                 .map(|p| {
                     (
                         p.manifest.id(),
-                        p.reg_id,
-                        p.generation,
+                        p.call_identity(),
                         p.backend.clone(),
                         p.scope_cancel.subscribe(),
                     )
@@ -2301,32 +2426,29 @@ impl PluginManager {
         }
         let mut join_set = tokio::task::JoinSet::new();
         let mut task_meta = std::collections::HashMap::with_capacity(uncached.len());
-        for (id, reg_id, generation, lazy_backend, cancel_rx) in uncached {
-            let meta = (id.clone(), reg_id, generation);
+        for (id, identity, lazy_backend, cancel_rx) in uncached {
+            let meta = (id.clone(), identity);
             let task_id = join_set
                 .spawn(async move {
                     let Ok(backend) = Self::resolve_backend(lazy_backend, cancel_rx.clone()).await
                     else {
-                        return (id, reg_id, generation, None);
+                        return (id, identity, None);
                     };
-                    let hooks = Self::query_plugin_hooks(&backend, cancel_rx).await;
-                    (id, reg_id, generation, hooks)
+                    let answer = Self::query_plugin_hooks(&backend, cancel_rx).await;
+                    (id, identity, Some(answer))
                 })
                 .id();
             task_meta.insert(task_id, meta);
         }
         while let Some(joined) = join_set.join_next().await {
             match joined {
-                Ok((id, reg_id, generation, Some(validated))) => {
-                    self.cache_discovered_hooks(&id, reg_id, generation, validated);
-                }
-                Ok((id, reg_id, generation, None)) => {
-                    self.record_hook_discovery_failure(&id, reg_id, generation, Instant::now());
+                Ok((id, identity, answer)) => {
+                    self.note_hook_discovery(&id, identity, answer);
                 }
                 Err(join_err) => {
-                    if let Some((id, reg_id, generation)) = task_meta.remove(&join_err.id()) {
+                    if let Some((id, identity)) = task_meta.remove(&join_err.id()) {
                         eprintln!("[sbm_app_runtime] hook discovery task failed for {id}: {join_err}");
-                        self.record_hook_discovery_failure(&id, reg_id, generation, Instant::now());
+                        self.record_hook_discovery_failure(&id, identity, Instant::now());
                     }
                 }
             }
@@ -2387,8 +2509,7 @@ impl PluginManager {
                     }
                     Some((
                         id,
-                        p.reg_id,
-                        p.generation,
+                        p.call_identity(),
                         p.backend.clone(),
                         InvocationPolicy {
                             permissions: p.effective_permissions(),
@@ -2405,7 +2526,7 @@ impl PluginManager {
             return Vec::new();
         }
         let mut join_set = tokio::task::JoinSet::new();
-        for (idx, (id, reg_id, generation, lazy_backend, policy, cached, cancel_rx)) in
+        for (idx, (id, identity, lazy_backend, policy, cached, cancel_rx)) in
             candidates.into_iter().enumerate()
         {
             let host = host_for(&id, &policy, cancel_rx.clone());
@@ -2415,16 +2536,16 @@ impl PluginManager {
                 let backend = match Self::resolve_backend(lazy_backend, cancel_rx.clone()).await {
                     Ok(b) => b,
                     Err(e) => {
-                        return (idx, id, reg_id, generation, None, Some(Err(InvokeFailure::Manager(e))));
+                        return (idx, id, identity, None, Some(Err(InvokeFailure::Manager(e))));
                     }
                 };
                 let discovered = if cached.is_none() {
-                    let hooks = Self::query_plugin_hooks(&backend, cancel_rx.clone()).await;
-                    let should_run = hooks.as_ref().is_some_and(|list| list.contains(&kind));
+                    let answer = Self::query_plugin_hooks(&backend, cancel_rx.clone()).await;
+                    let should_run = answer.as_ref().is_ok_and(|list| list.contains(&kind));
                     if !should_run {
-                        return (idx, id, reg_id, generation, hooks, None);
+                        return (idx, id, identity, Some(answer), None);
                     }
-                    hooks
+                    Some(answer)
                 } else {
                     None
                 };
@@ -2432,16 +2553,23 @@ impl PluginManager {
                     .invoke_hook(&ev, perms, host, Some(cancel_rx))
                     .await
                     .map_err(InvokeFailure::Invoke);
-                (idx, id, reg_id, generation, discovered, Some(res))
+                (idx, id, identity, discovered, Some(res))
             });
         }
         let mut indexed = Vec::new();
         while let Some(joined) = join_set.join_next().await {
-            if let Ok((idx, id, reg_id, generation, discovered, outcome)) = joined {
-                if let Some(validated) = discovered {
-                    self.cache_discovered_hooks(&id, reg_id, generation, validated);
+            if let Ok((idx, id, identity, discovered, outcome)) = joined {
+                if discovered.is_some() {
+                    self.note_hook_discovery(&id, identity, discovered);
                 }
                 if let Some(res) = outcome {
+                    match &res {
+                        Ok(()) => self.note_outcome(&id, identity, ExportKind::Hook, Ok(())),
+                        Err(InvokeFailure::Invoke(e)) => {
+                            self.note_outcome(&id, identity, ExportKind::Hook, Err(e))
+                        }
+                        Err(InvokeFailure::Manager(_)) => {}
+                    }
                     indexed.push((idx, id, res));
                 }
             }
@@ -2494,8 +2622,7 @@ impl PluginManager {
                     }
                     Some((
                         id,
-                        p.reg_id,
-                        p.generation,
+                        p.call_identity(),
                         p.backend.clone(),
                         p.scope_cancel.subscribe(),
                     ))
@@ -2505,7 +2632,7 @@ impl PluginManager {
 
         if !uncached.is_empty() {
             let mut join_set = tokio::task::JoinSet::new();
-            for (id, reg_id, generation, lazy_backend, cancel_rx) in uncached {
+            for (id, identity, lazy_backend, cancel_rx) in uncached {
                 join_set.spawn(async move {
                     let backend = match Self::resolve_backend(lazy_backend, cancel_rx.clone()).await {
                         Ok(b) => b,
@@ -2518,33 +2645,31 @@ impl PluginManager {
                         ) => {
                             // Deterministic verification/compilation failure: cache empty
                             // probe set for this generation so server polls do not loop-retry.
-                            return (id, reg_id, generation, Some(Vec::new()));
+                            return (id, identity, Some(Ok(Vec::new())));
                         }
-                        Err(_) => return (id, reg_id, generation, None),
+                        Err(_) => return (id, identity, None),
                     };
                     let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
                     // Leave `probe_defs` unset on runtime/transient failures so
                     // re-enabling or a later tick retries discovery. Cache
                     // `Vec::new()` only for deterministic spec validation errors.
-                    let discovered = match backend.probe_spec(Vec::new(), host, Some(cancel_rx)).await {
-                        Ok(raw) => Some(match validate_probe_defs(&raw) {
-                            Ok(defs) => defs,
-                            Err(err) => {
-                                eprintln!("[sbm_app_runtime] invalid probe_spec for {id}: {err}");
-                                Vec::new()
-                            }
-                        }),
-                        Err(_) => None,
-                    };
-                    (id, reg_id, generation, discovered)
+                    let answer = backend.probe_spec(Vec::new(), host, Some(cancel_rx)).await.map(|raw| {
+                        validate_probe_defs(&raw).unwrap_or_else(|err| {
+                            eprintln!("[sbm_app_runtime] invalid probe_spec for {id}: {err}");
+                            Vec::new()
+                        })
+                    });
+                    (id, identity, Some(answer))
                 });
             }
             while let Some(joined) = join_set.join_next().await {
-                if let Ok((id, reg_id, generation, Some(validated))) = joined {
+                if let Ok((id, identity, Some(answer))) = joined {
+                    self.note_outcome(&id, identity, ExportKind::Probe, answer.as_ref().map(|_| ()));
+                    let Ok(validated) = answer else { continue };
                     let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(entry) = st.plugins.get_mut(&id)
-                        && entry.reg_id == reg_id
-                        && entry.generation == generation
+                        && entry.reg_id == identity.reg_id
+                        && entry.generation == identity.generation
                     {
                         entry.probe_defs = Some(validated);
                     }
@@ -2611,7 +2736,7 @@ impl PluginManager {
         host: Arc<dyn AppHost>,
         caller_cancel: Option<watch::Receiver<bool>>,
     ) -> Result<(), InvokeFailure> {
-        let (lazy_backend, permissions, scope_rx) = {
+        let (lazy_backend, permissions, scope_rx, identity) = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let entry = st
                 .plugins
@@ -2629,6 +2754,7 @@ impl PluginManager {
                 entry.backend.clone(),
                 entry.effective_permissions(),
                 entry.scope_cancel.subscribe(),
+                entry.call_identity(),
             )
         };
 
@@ -2636,10 +2762,11 @@ impl PluginManager {
         let backend =
             Self::resolve_backend_cancellable(lazy_backend, scope_rx, cancel_rx.clone()).await?;
 
-        backend
+        let outcome = backend
             .probe_parse(results, permissions, host, Some(cancel_rx))
-            .await
-            .map_err(InvokeFailure::Invoke)
+            .await;
+        self.note_outcome(id, identity, ExportKind::Probe, outcome.as_ref().map(|_| ()));
+        outcome.map_err(InvokeFailure::Invoke)
     }
 
     /// Scans all mounted dev directories and triggers atomic hot reload for
@@ -2874,10 +3001,10 @@ mod archive_safety_tests {
         assert!(matches!(err, PackageError::UnsafePath(_)));
     }
 
-    #[test]
-    fn hook_discovery_failure_applies_exponential_backoff_and_resets() {
-        let dir = tempfile::tempdir().unwrap();
-        let mgr = PluginManager::new(dir.path().to_path_buf()).unwrap();
+    /// A manager with `example.hooked`, registration 1, whose hooks are not yet
+    /// asked for.
+    fn hooked_manager(dir: &Path) -> PluginManager {
+        let mgr = PluginManager::new(dir.to_path_buf()).unwrap();
         let manifest: Manifest = serde_json::from_value(serde_json::json!({
             "api": 2,
             "kind": "wasm",
@@ -2894,7 +3021,7 @@ mod archive_safety_tests {
         let lazy = Arc::new(LazyBackend::deferred(
             mgr.engine.clone(),
             mgr.cache_dir(),
-            PluginSource::DevDir { dir: dir.path().to_path_buf() },
+            PluginSource::DevDir { dir: dir.to_path_buf() },
             "example.hooked".into(),
             None,
             String::new(),
@@ -2908,7 +3035,7 @@ mod archive_safety_tests {
                 LivePlugin {
                     reg_id: 1,
                     manifest,
-                    source: PluginSource::DevDir { dir: dir.path().to_path_buf() },
+                    source: PluginSource::DevDir { dir: dir.to_path_buf() },
                     file_fingerprint: None,
                     signer: None,
                     wasm_digest: String::new(),
@@ -2920,6 +3047,9 @@ mod archive_safety_tests {
                     has_hooks: true,
                     methods: Vec::new(),
                     enabled: true,
+                    enable_epoch: 1,
+                    breaker: Breaker::default(),
+                    tripped: None,
                     approved_permissions: Vec::new(),
                     generation: 1,
                     backend: lazy,
@@ -2931,25 +3061,113 @@ mod archive_safety_tests {
                 },
             );
         }
+        mgr
+    }
+
+    #[test]
+    fn a_registration_or_generation_replaced_meanwhile_is_not_turned_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = hooked_manager(dir.path());
+        let why = Some(Tripped { entry: ExportKind::Hook, fault: crate::breaker::FaultKind::Trap });
+        let enabled = || mgr.state.lock().unwrap().plugins["example.hooked"].enabled;
+        let id_of = |reg_id, generation, enable_epoch| CallIdentity { reg_id, generation, enable_epoch };
+        mgr.switch("example.hooked", false, why, Some(id_of(0, 1, 1))).unwrap();
+        assert!(enabled());
+        // Same registration after a reload (generation moved from 1 to 2).
+        mgr.state.lock().unwrap().plugins.get_mut("example.hooked").unwrap().generation = 2;
+        mgr.switch("example.hooked", false, why, Some(id_of(1, 1, 1))).unwrap();
+        assert!(enabled());
+        // Stale generation outcomes neither accumulate nor trip the new generation.
+        for _ in 0..crate::breaker::TRIP_AFTER {
+            mgr.note_outcome(
+                "example.hooked",
+                id_of(1, 1, 1),
+                ExportKind::Hook,
+                Err(&InvokeError::Trap(String::new())),
+            );
+        }
+        assert!(enabled());
+        // Disable then re-enable: stale enable_epoch cannot trip the new enabled lifetime.
+        let before_toggle = mgr.state.lock().unwrap().plugins["example.hooked"].call_identity();
+        mgr.set_enabled("example.hooked", false).unwrap();
+        mgr.set_enabled("example.hooked", true).unwrap();
+        assert!(enabled());
+        mgr.switch("example.hooked", false, why, Some(before_toggle)).unwrap();
+        assert!(enabled());
+        for _ in 0..crate::breaker::TRIP_AFTER {
+            mgr.note_outcome(
+                "example.hooked",
+                before_toggle,
+                ExportKind::Hook,
+                Err(&InvokeError::Trap(String::new())),
+            );
+        }
+        assert!(enabled());
+        let current = mgr.state.lock().unwrap().plugins["example.hooked"].call_identity();
+        mgr.switch("example.hooked", false, why, Some(current)).unwrap();
+        assert!(!enabled());
+        assert_eq!(mgr.state.lock().unwrap().plugins["example.hooked"].tripped, why);
+    }
+
+    #[test]
+    fn automatic_trip_still_halts_plugin_when_registry_write_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = hooked_manager(dir.path());
+        // Replace registry.json with a directory so atomic rename fails.
+        std::fs::create_dir_all(dir.path().join("registry.json")).unwrap();
+        let why = Some(Tripped { entry: ExportKind::Hook, fault: crate::breaker::FaultKind::Timeout });
+        let id = mgr.state.lock().unwrap().plugins["example.hooked"].call_identity();
+        let err = mgr.switch("example.hooked", false, why, Some(id));
+        assert!(err.is_err());
+        let st = mgr.state.lock().unwrap();
+        let p = &st.plugins["example.hooked"];
+        assert!(!p.enabled);
+        assert_eq!(p.tripped, why);
+    }
+
+    /// On more than one thread, where the change is written off the worker.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_plugin_that_cannot_say_what_it_subscribes_to_is_turned_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = hooked_manager(dir.path());
+        let id = mgr.state.lock().unwrap().plugins["example.hooked"].call_identity();
+        for _ in 0..crate::breaker::TRIP_AFTER {
+            assert!(mgr.state.lock().unwrap().plugins["example.hooked"].enabled);
+            mgr.note_hook_discovery("example.hooked", id, Some(Err(InvokeError::DeadlineExceeded)));
+        }
+        let tripped = mgr.state.lock().unwrap().plugins["example.hooked"].tripped;
+        assert_eq!(tripped, Some(Tripped { entry: ExportKind::Hook, fault: crate::breaker::FaultKind::Timeout }));
+    }
+
+    #[test]
+    fn hook_discovery_failure_applies_exponential_backoff_and_resets() {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = hooked_manager(dir.path());
+        let id = mgr.state.lock().unwrap().plugins["example.hooked"].call_identity();
 
         let t0 = Instant::now();
-        mgr.record_hook_discovery_failure("example.hooked", 1, 1, t0);
+        mgr.record_hook_discovery_failure("example.hooked", id, t0);
         {
             let st = mgr.state.lock().unwrap();
             let p = st.plugins.get("example.hooked").unwrap();
             assert_eq!(p.hook_failures, 1);
-            assert_eq!(p.hook_retry_after, Some(t0 + HOOK_RETRY_BASE_BACKOFF));
+            assert_eq!(p.hook_retry_after, Some(t0 + discovery_backoff(1)));
         }
 
-        mgr.record_hook_discovery_failure("example.hooked", 1, 1, t0);
+        mgr.record_hook_discovery_failure("example.hooked", id, t0);
         {
             let st = mgr.state.lock().unwrap();
             let p = st.plugins.get("example.hooked").unwrap();
             assert_eq!(p.hook_failures, 2);
-            assert_eq!(p.hook_retry_after, Some(t0 + HOOK_RETRY_BASE_BACKOFF * 2));
+            assert_eq!(p.hook_retry_after, Some(t0 + discovery_backoff(2)));
         }
 
-        mgr.cache_discovered_hooks("example.hooked", 1, 1, Vec::new());
+        // Stale enable_epoch from before a switch must not bump failure backoff.
+        let stale = CallIdentity { enable_epoch: id.enable_epoch + 1, ..id };
+        mgr.record_hook_discovery_failure("example.hooked", stale, t0);
+        assert_eq!(mgr.state.lock().unwrap().plugins["example.hooked"].hook_failures, 2);
+
+        mgr.cache_discovered_hooks("example.hooked", id.reg_id, id.generation, Vec::new());
         let st = mgr.state.lock().unwrap();
         let p = st.plugins.get("example.hooked").unwrap();
         assert_eq!(p.hook_failures, 0);
@@ -3035,6 +3253,7 @@ mod archive_safety_tests {
             id: "serverbox.stale".into(),
             source: PluginSource::Installed { file: pkg_path },
             enabled: true,
+            tripped: None,
             approved_permissions: vec!["status".into()],
             signer: Some("unknown-legacy-key".into()),
             cached_meta: Some(CachedPluginMeta {

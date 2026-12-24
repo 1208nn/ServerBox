@@ -105,6 +105,9 @@ pub async fn set_schedule_for_os(
     target_os: &str,
 ) -> Result<Vec<TaskSchedule>, AppError> {
     validate_schedule_input(task_id, cadence)?;
+    if state.apps.stopped(app_id).is_some() {
+        return Err(AppError::Unavailable("appStopped".into()));
+    }
 
     let (_, spec, epoch) = load_approved_background(state, app_id)
         .await
@@ -244,6 +247,9 @@ pub async fn run_task_now_with_ip(
     if !sbm_app_runtime::background::valid_identifier(task_id) {
         return Err(AppError::InvalidArgument("invalidTask".into()));
     }
+    if state.apps.stopped(app_id).is_some() {
+        return Err(AppError::Unavailable("appStopped".into()));
+    }
     let ((backend, perms), spec, epoch) = load_approved_background(state, app_id)
         .await
         .ok_or_else(|| AppError::FailedPrecondition("backgroundNotSupported".into()))?;
@@ -368,7 +374,7 @@ async fn dispatch_tick(
 
     for (app_id, approved_json, sha) in rows {
         let permissions: Vec<String> = serde_json::from_str(&approved_json).unwrap_or_default();
-        if !permissions.iter().any(|p| p == "background") {
+        if !permissions.iter().any(|p| p == "background") || state.apps.stopped(&app_id).is_some() {
             continue;
         }
 
@@ -377,7 +383,7 @@ async fn dispatch_tick(
         let epoch = state.apps.probe_app_epoch(&app_id);
         let cancel_rx = state.apps.background_cancel_rx(&app_id);
 
-        let Some((backend, spec)) = load_backend_and_spec(state, &app_id, &sha).await else {
+        let Some((backend, spec)) = load_backend_and_spec(state, &app_id, &sha, epoch).await else {
             continue;
         };
         if state.apps.probe_app_epoch(&app_id) != epoch {
@@ -610,7 +616,7 @@ async fn load_approved_background(
     if !perms.iter().any(|p| p == "background") {
         return None;
     }
-    let (backend, spec) = load_backend_and_spec(state, app_id, &sha).await?;
+    let (backend, spec) = load_backend_and_spec(state, app_id, &sha, epoch).await?;
     if state.apps.probe_app_epoch(app_id) != epoch {
         return None;
     }
@@ -621,6 +627,7 @@ async fn load_backend_and_spec(
     state: &Arc<AppState>,
     app_id: &str,
     sha: &str,
+    epoch: u64,
 ) -> Option<(Arc<Backend>, BackgroundSpec)> {
     let blobs = state.blobs.clone();
     let blob_sha = sha.to_string();
@@ -636,7 +643,7 @@ async fn load_backend_and_spec(
     let cached = state.apps.background_specs.locked().get(sha).cloned();
     let spec = match cached {
         Some(s) => s,
-        None => match backend.background_spec().await {
+        None => match backend.background_spec(state, app_id, epoch).await {
             Ok(raw) => {
                 let valid = match validate_background_spec(&raw) {
                     Ok(v) => v,

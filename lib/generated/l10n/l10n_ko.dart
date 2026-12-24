@@ -6769,6 +6769,16 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'ServerBox $version 이상이 필요합니다';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'ServerBox $version 이하에서만 작동합니다';
+  }
+
+  @override
   String get pluginErrBadSignature => '패키지 서명이 올바르지 않습니다';
 
   @override
@@ -6796,6 +6806,20 @@ class AppLocalizationsKo extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return '플러그인이 비활성화되어 있습니다: $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return '반복된 실패로 비활성화됨: $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => '비정상 종료';
+
+  @override
+  String get pluginFaultCpu => 'CPU 과다 사용';
+
+  @override
+  String get pluginFaultTimeout => '시간 초과';
 
   @override
   String pluginErrUnknownMethod(String method) {

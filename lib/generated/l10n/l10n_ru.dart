@@ -7080,6 +7080,16 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'Требуется ServerBox $version или новее';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'Работает только с ServerBox до версии $version включительно';
+  }
+
+  @override
   String get pluginErrBadSignature => 'Недействительная подпись пакета';
 
   @override
@@ -7109,6 +7119,20 @@ class AppLocalizationsRu extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return 'Плагин отключён: $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return 'Отключён после повторных сбоев: $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => 'аварийное завершение';
+
+  @override
+  String get pluginFaultCpu => 'чрезмерная нагрузка на процессор';
+
+  @override
+  String get pluginFaultTimeout => 'превышено время ожидания';
 
   @override
   String pluginErrUnknownMethod(String method) {

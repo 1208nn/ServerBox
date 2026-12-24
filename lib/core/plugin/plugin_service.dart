@@ -16,6 +16,7 @@ import 'package:server_box/core/local/device.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/plugin/plugin_backup.dart';
 import 'package:server_box/core/plugin/plugin_bundled.dart';
+import 'package:server_box/core/plugin/plugin_catalog.dart';
 import 'package:server_box/core/plugin/plugin_diagnostics.dart';
 import 'package:server_box/core/plugin/plugin_http_policy.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
@@ -279,7 +280,10 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
   const _RealPluginFfiAdapter();
 
   @override
-  Future<void> init(String rootDir) => ffi.pluginInit(rootDir: rootDir);
+  Future<void> init(String rootDir) => ffi.pluginInit(
+    rootDir: rootDir,
+    hostVersion: PluginCatalog.hostVersion,
+  );
 
   @override
   Future<ffi.PluginEventCursor> subscribeEvents() => ffi.pluginSubscribeEvents();
@@ -1204,32 +1208,67 @@ final class PluginService {
     return platform.isNotEmpty ? platform : 'en';
   }
 
+  /// Snapshots plugin IDs excluded from [serverId] by per-server scope so
+  /// queued lifecycle hooks observe the scope that existed when the event fired.
+  List<String> excludedPluginsForServer(String? serverId) =>
+      _deniedPluginsFor(serverId);
+
   /// Dispatches a typed lifecycle [event] to all enabled plugins subscribed to
   /// its kind.
   Future<List<String>> dispatchHook({
     required ProviderContainer container,
     required ffi.PluginHookEvent event,
     String? serverId,
+    List<String>? excludedPlugins,
     String? locale,
   }) async {
-    final denied = _deniedPluginsFor(serverId);
+    final denied = excludedPlugins ?? _deniedPluginsFor(serverId);
+    // A removed server has no store or metrics left to write to.
+    final targetId = event is ffi.PluginHookEvent_ServerRemoved ? null : serverId;
+    final connected = switch (event) {
+      ffi.PluginHookEvent_ServerConnected() ||
+      ffi.PluginHookEvent_ServerStatus() => true,
+      ffi.PluginHookEvent_ServerDisconnected() ||
+      ffi.PluginHookEvent_ServerError() ||
+      ffi.PluginHookEvent_ServerAdded() ||
+      ffi.PluginHookEvent_ServerRemoved() => false,
+    };
     try {
       return await _ffi.dispatchHook(
         event,
-        (pluginId, call) => handleHostCall(
-          container: container,
-          pluginId: pluginId,
-          serverId: serverId,
-          call: call,
-        ),
-        targetId: serverId,
+        (pluginId, call) async {
+          // A command would dial: the server someone just disconnected, or
+          // one that keeps failing, past its retry limit.
+          if (!connected && _runsCommand(call)) {
+            return const ffi.PluginHostReply.unavailable(
+              detail: 'serverNotConnected',
+            );
+          }
+          return handleHostCall(
+            container: container,
+            pluginId: pluginId,
+            serverId: targetId,
+            call: call,
+          );
+        },
+        targetId: targetId,
         excludedPlugins: denied.isEmpty ? null : denied,
         locale: _resolveHostLocale(locale),
       );
     } finally {
-      _syncMetricRevision(container, serverId);
+      _syncMetricRevision(container, targetId);
     }
   }
+
+  static bool _runsCommand(ffi.PluginHostCall call) => switch (call) {
+    ffi.PluginHostCall_Exec() ||
+    ffi.PluginHostCall_ExecArgv() ||
+    ffi.PluginHostCall_ExecRoot() ||
+    ffi.PluginHostCall_ExecRootStdin() ||
+    ffi.PluginHostCall_JobRun() ||
+    ffi.PluginHostCall_JobRunRoot() => true,
+    _ => false,
+  };
 
   /// Marks [serverId] as actively viewed (detail page open) so the probe
   /// scheduler uses focused cadence (`fast` = 3s) instead of background

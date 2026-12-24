@@ -65,6 +65,7 @@ class DuplicateServerIdException implements Exception {
 @Riverpod(keepAlive: true)
 class ServersNotifier extends _$ServersNotifier {
   Future<void> _mutationTail = Future.value();
+  final _pendingRenameTokens = <String, Object>{};
 
   Future<T> _mutate<T>(Future<T> Function() action) async {
     final previous = _mutationTail;
@@ -112,10 +113,38 @@ class ServersNotifier extends _$ServersNotifier {
       ref.read(serverSelectionProvider.notifier).select(null);
     }
     if (newState == state) return;
+    final removedIds = state.servers.keys
+        .where((id) => !newState.servers.containsKey(id))
+        .toList();
+    final addedIds = newState.servers.keys
+        .where((id) => !state.servers.containsKey(id))
+        .toList();
+    for (final id in removedIds) {
+      _pendingRenameTokens.remove(id);
+    }
+    for (final id in addedIds) {
+      _pendingRenameTokens.remove(id);
+    }
+    _tellPluginsServersChanged(added: addedIds, removed: removedIds);
     state = newState;
     if (refreshConnections) {
       await ref.read(serverLifecycleProvider).requestRefresh();
     }
+  }
+
+  /// Before the plugins' per-server scopes and [state] forget the removed.
+  void _tellPluginsServersChanged({
+    Iterable<String> added = const [],
+    Iterable<String> removed = const [],
+  }) {
+    if (added.isEmpty && removed.isEmpty) return;
+    unawaited(
+      ref.read(pluginHookDispatcherProvider).onServersChanged(
+        container: ref.container,
+        added: added.toList(),
+        removed: removed.toList(),
+      ),
+    );
   }
 
   ServersState _load() {
@@ -719,6 +748,7 @@ class ServersNotifier extends _$ServersNotifier {
     final newServers = Map<String, Spi>.from(state.servers)..[spi.id] = spi;
     final newTags = _calculateTags(newServers);
     final newManualDisconnected = Set<String>.from(state.manualDisconnectedIds);
+    final isNew = !state.servers.containsKey(spi.id);
     if (skipRefresh) {
       if (unapproved) {
         _parkForApproval(spi.id, newManualDisconnected);
@@ -739,6 +769,10 @@ class ServersNotifier extends _$ServersNotifier {
       tags: newTags,
       manualDisconnectedIds: newManualDisconnected,
     );
+    if (isNew) {
+      _pendingRenameTokens.remove(spi.id);
+      _tellPluginsServersChanged(added: [spi.id]);
+    }
     if (!skipRefresh) {
       _refreshChanged(spi);
     }
@@ -922,6 +956,9 @@ class ServersNotifier extends _$ServersNotifier {
     }
 
     final newTags = _calculateTags(newServers);
+    // To a plugin, which knows a server by its id alone, one is gone and
+    // another here.
+    if (newSpi.id != old.id) _tellPluginsServersChanged(removed: [old.id]);
     state = state.copyWith(
       servers: newServers,
       serverOrder: newOrder,
@@ -933,6 +970,9 @@ class ServersNotifier extends _$ServersNotifier {
     );
 
     if (newSpi.id != old.id) {
+      _pendingRenameTokens.remove(old.id);
+      final renameToken = Object();
+      _pendingRenameTokens[newSpi.id] = renameToken;
       if (ref.read(serverSelectionProvider) == old.id) {
         ref.read(serverSelectionProvider.notifier).select(newSpi.id);
       }
@@ -957,7 +997,18 @@ class ServersNotifier extends _$ServersNotifier {
                 e,
                 s,
               ),
-            ),
+            )
+            // Once what a plugin kept of the server is under its new id.
+            .then((_) {
+              if (!ref.mounted ||
+                  !identical(_pendingRenameTokens[newSpi.id], renameToken)) {
+                return;
+              }
+              _pendingRenameTokens.remove(newSpi.id);
+              if (state.servers.containsKey(newSpi.id)) {
+                _tellPluginsServersChanged(added: [newSpi.id]);
+              }
+            }),
       );
     } else if (sshLoginChanged) {
       // The login may be another account now, whose sudo password the one
@@ -1162,6 +1213,7 @@ class ServersNotifier extends _$ServersNotifier {
         confirmedServersLeftWithoutEnabledRoute:
             confirmedServersLeftWithoutEnabledRoute,
       );
+      _pendingRenameTokens.remove(id);
       if (ownedCommandNodeIds.isNotEmpty) {
         unawaited(ProxyCommandTrust.forgetMany(ownedCommandNodeIds));
       }
@@ -1189,6 +1241,7 @@ class ServersNotifier extends _$ServersNotifier {
       try {
         ref.read(pluginMetricsRevisionsProvider.notifier).removeTarget(id);
         final pluginSvc = ref.read(pluginServiceProvider);
+        _tellPluginsServersChanged(removed: [id]);
         try {
           pluginSvc.removeAllowedServer(id);
         } catch (e, s) {

@@ -1,5 +1,14 @@
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_catalog.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
+
+/// Why the app turned a plugin off.
+String formatPluginTripped(ffi.PluginTripped tripped) =>
+    l10n.pluginTripped(switch (tripped.fault) {
+      ffi.PluginFaultKind.trap => l10n.pluginFaultTrap,
+      ffi.PluginFaultKind.cpu => l10n.pluginFaultCpu,
+      ffi.PluginFaultKind.timeout => l10n.pluginFaultTimeout,
+    });
 
 /// Formats a typed [ffi.PluginBridgeError] exhaustively without string matching.
 String formatPluginBridgeError(ffi.PluginBridgeError error) => switch (error) {
@@ -19,6 +28,10 @@ String formatPluginBridgeError(ffi.PluginBridgeError error) => switch (error) {
     l10n.pluginErrUnsupportedKind(kind),
   ffi.PluginBridgeError_UnsupportedApi(:final version) =>
     l10n.pluginErrUnsupportedApi(version.toString()),
+  ffi.PluginBridgeError_HostVersion(:final current, :final min, :final max) =>
+    min != null && (max == null || PluginCatalog.isUpdateAvailable(min, current))
+        ? l10n.pluginErrHostTooOld(min)
+        : l10n.pluginErrHostTooNew(max ?? current),
   ffi.PluginBridgeError_BadSignature() => l10n.pluginErrBadSignature,
   ffi.PluginBridgeError_ReservedPublisher() => l10n.pluginErrReservedPublisher,
   ffi.PluginBridgeError_PublisherChanged() => l10n.pluginErrPublisherChanged,

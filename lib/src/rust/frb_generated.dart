@@ -1362,7 +1362,10 @@ abstract class RustLibApi extends BaseApi {
 
   Future<bool> crateApiPluginPluginHasProbePlugins();
 
-  Future<void> crateApiPluginPluginInit({required String rootDir});
+  Future<void> crateApiPluginPluginInit({
+    required String rootDir,
+    required String hostVersion,
+  });
 
   Future<PluginPreview> crateApiPluginPluginInspectDevDir({
     required String dir,
@@ -12155,12 +12158,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "plugin_has_probe_plugins", argNames: []);
 
   @override
-  Future<void> crateApiPluginPluginInit({required String rootDir}) {
+  Future<void> crateApiPluginPluginInit({
+    required String rootDir,
+    required String hostVersion,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(rootDir, serializer);
+          sse_encode_String(hostVersion, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -12173,14 +12180,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_plugin_bridge_error,
         ),
         constMeta: kCrateApiPluginPluginInitConstMeta,
-        argValues: [rootDir],
+        argValues: [rootDir, hostVersion],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiPluginPluginInitConstMeta =>
-      const TaskConstMeta(debugName: "plugin_init", argNames: ["rootDir"]);
+  TaskConstMeta get kCrateApiPluginPluginInitConstMeta => const TaskConstMeta(
+    debugName: "plugin_init",
+    argNames: ["rootDir", "hostVersion"],
+  );
 
   @override
   Future<PluginPreview> crateApiPluginPluginInspectDevDir({
@@ -19298,6 +19307,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginTripped dco_decode_box_autoadd_plugin_tripped(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_plugin_tripped(raw);
+  }
+
+  @protected
   PluginWatchEvent dco_decode_box_autoadd_plugin_watch_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_plugin_watch_event(raw);
@@ -21948,6 +21963,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginTripped? dco_decode_opt_box_autoadd_plugin_tripped(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_plugin_tripped(raw);
+  }
+
+  @protected
   PluginWatchEvent? dco_decode_opt_box_autoadd_plugin_watch_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_plugin_watch_event(raw);
@@ -22301,60 +22322,72 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           version: dco_decode_u_32(raw[1]),
         );
       case 9:
-        return PluginBridgeError_BadSignature();
+        return PluginBridgeError_HostVersion(
+          current: dco_decode_String(raw[1]),
+          min: dco_decode_opt_String(raw[2]),
+          max: dco_decode_opt_String(raw[3]),
+        );
       case 10:
-        return PluginBridgeError_ReservedPublisher();
+        return PluginBridgeError_BadSignature();
       case 11:
-        return PluginBridgeError_PublisherChanged();
+        return PluginBridgeError_ReservedPublisher();
       case 12:
+        return PluginBridgeError_PublisherChanged();
+      case 13:
         return PluginBridgeError_IdMismatch(
           expected: dco_decode_String(raw[1]),
           actual: dco_decode_String(raw[2]),
         );
-      case 13:
+      case 14:
         return PluginBridgeError_CompileFailed(
           detail: dco_decode_String(raw[1]),
         );
-      case 14:
-        return PluginBridgeError_NotFound(id: dco_decode_String(raw[1]));
       case 15:
-        return PluginBridgeError_Disabled(id: dco_decode_String(raw[1]));
+        return PluginBridgeError_NotFound(id: dco_decode_String(raw[1]));
       case 16:
+        return PluginBridgeError_Disabled(id: dco_decode_String(raw[1]));
+      case 17:
         return PluginBridgeError_UnknownMethod(
           method: dco_decode_String(raw[1]),
         );
-      case 17:
+      case 18:
         return PluginBridgeError_InvalidArguments(
           detail: dco_decode_String(raw[1]),
         );
-      case 18:
+      case 19:
         return PluginBridgeError_PermissionDenied(
           permission: dco_decode_String(raw[1]),
         );
-      case 19:
+      case 20:
         return PluginBridgeError_AppError(
           code: dco_decode_String(raw[1]),
           message: dco_decode_String(raw[2]),
         );
-      case 20:
-        return PluginBridgeError_Trap(detail: dco_decode_String(raw[1]));
       case 21:
-        return PluginBridgeError_DeadlineExceeded();
+        return PluginBridgeError_Trap(detail: dco_decode_String(raw[1]));
       case 22:
-        return PluginBridgeError_Cancelled();
+        return PluginBridgeError_DeadlineExceeded();
       case 23:
+        return PluginBridgeError_Cancelled();
+      case 24:
         return PluginBridgeError_InvalidUiTree(
           detail: dco_decode_String(raw[1]),
         );
-      case 24:
-        return PluginBridgeError_PermissionsChanged();
       case 25:
-        return PluginBridgeError_Superseded(id: dco_decode_String(raw[1]));
+        return PluginBridgeError_PermissionsChanged();
       case 26:
+        return PluginBridgeError_Superseded(id: dco_decode_String(raw[1]));
+      case 27:
         return PluginBridgeError_Io(detail: dco_decode_String(raw[1]));
       default:
         throw Exception("unreachable");
     }
+  }
+
+  @protected
+  PluginDisconnectReason dco_decode_plugin_disconnect_reason(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PluginDisconnectReason.values[raw as int];
   }
 
   @protected
@@ -22377,6 +22410,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginFaultKind dco_decode_plugin_fault_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PluginFaultKind.values[raw as int];
+  }
+
+  @protected
   PluginHookEvent dco_decode_plugin_hook_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     switch (raw[0]) {
@@ -22389,6 +22428,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return PluginHookEvent_ServerStatus(
           serverId: dco_decode_String(raw[1]),
           transport: dco_decode_String(raw[2]),
+        );
+      case 2:
+        return PluginHookEvent_ServerDisconnected(
+          serverId: dco_decode_String(raw[1]),
+          reason: dco_decode_plugin_disconnect_reason(raw[2]),
+        );
+      case 3:
+        return PluginHookEvent_ServerError(
+          serverId: dco_decode_String(raw[1]),
+          error: dco_decode_plugin_server_error_kind(raw[2]),
+        );
+      case 4:
+        return PluginHookEvent_ServerAdded(serverId: dco_decode_String(raw[1]));
+      case 5:
+        return PluginHookEvent_ServerRemoved(
+          serverId: dco_decode_String(raw[1]),
         );
       default:
         throw Exception("unreachable");
@@ -22557,8 +22612,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PluginInfo dco_decode_plugin_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 27)
-      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
+    if (arr.length != 28)
+      throw Exception('unexpected arr length: expect 28 but see ${arr.length}');
     return PluginInfo(
       id: dco_decode_String(arr[0]),
       version: dco_decode_String(arr[1]),
@@ -22578,15 +22633,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       wasmDigest: dco_decode_String(arr[15]),
       generation: dco_decode_u_64(arr[16]),
       enabled: dco_decode_bool(arr[17]),
-      isDev: dco_decode_bool(arr[18]),
-      hasNativeUi: dco_decode_bool(arr[19]),
-      hasServerCard: dco_decode_bool(arr[20]),
-      hasProbes: dco_decode_bool(arr[21]),
-      hasHooks: dco_decode_bool(arr[22]),
-      subscribedHooks: dco_decode_list_plugin_hook_kind(arr[23]),
-      hasWebUi: dco_decode_bool(arr[24]),
-      methods: dco_decode_list_plugin_method_info(arr[25]),
-      sourcePath: dco_decode_String(arr[26]),
+      tripped: dco_decode_opt_box_autoadd_plugin_tripped(arr[18]),
+      isDev: dco_decode_bool(arr[19]),
+      hasNativeUi: dco_decode_bool(arr[20]),
+      hasServerCard: dco_decode_bool(arr[21]),
+      hasProbes: dco_decode_bool(arr[22]),
+      hasHooks: dco_decode_bool(arr[23]),
+      subscribedHooks: dco_decode_list_plugin_hook_kind(arr[24]),
+      hasWebUi: dco_decode_bool(arr[25]),
+      methods: dco_decode_list_plugin_method_info(arr[26]),
+      sourcePath: dco_decode_String(arr[27]),
     );
   }
 
@@ -22747,6 +22803,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginServerErrorKind dco_decode_plugin_server_error_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PluginServerErrorKind.values[raw as int];
+  }
+
+  @protected
   PluginStoreEntry dco_decode_plugin_store_entry(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -22769,6 +22831,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return PluginTargetRevisions(
       revision: dco_decode_u_64(arr[0]),
       byPlugin: dco_decode_list_record_string_u_64(arr[1]),
+    );
+  }
+
+  @protected
+  PluginTripped dco_decode_plugin_tripped(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return PluginTripped(
+      entry: dco_decode_plugin_export_kind(arr[0]),
+      fault: dco_decode_plugin_fault_kind(arr[1]),
     );
   }
 
@@ -26358,6 +26432,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_plugin_schedule_cadence(deserializer));
+  }
+
+  @protected
+  PluginTripped sse_decode_box_autoadd_plugin_tripped(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_plugin_tripped(deserializer));
   }
 
   @protected
@@ -30125,6 +30207,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginTripped? sse_decode_opt_box_autoadd_plugin_tripped(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_plugin_tripped(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   PluginWatchEvent? sse_decode_opt_box_autoadd_plugin_watch_event(
     SseDeserializer deserializer,
   ) {
@@ -30742,61 +30837,79 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_version = sse_decode_u_32(deserializer);
         return PluginBridgeError_UnsupportedApi(version: var_version);
       case 9:
-        return PluginBridgeError_BadSignature();
+        var var_current = sse_decode_String(deserializer);
+        var var_min = sse_decode_opt_String(deserializer);
+        var var_max = sse_decode_opt_String(deserializer);
+        return PluginBridgeError_HostVersion(
+          current: var_current,
+          min: var_min,
+          max: var_max,
+        );
       case 10:
-        return PluginBridgeError_ReservedPublisher();
+        return PluginBridgeError_BadSignature();
       case 11:
-        return PluginBridgeError_PublisherChanged();
+        return PluginBridgeError_ReservedPublisher();
       case 12:
+        return PluginBridgeError_PublisherChanged();
+      case 13:
         var var_expected = sse_decode_String(deserializer);
         var var_actual = sse_decode_String(deserializer);
         return PluginBridgeError_IdMismatch(
           expected: var_expected,
           actual: var_actual,
         );
-      case 13:
+      case 14:
         var var_detail = sse_decode_String(deserializer);
         return PluginBridgeError_CompileFailed(detail: var_detail);
-      case 14:
-        var var_id = sse_decode_String(deserializer);
-        return PluginBridgeError_NotFound(id: var_id);
       case 15:
         var var_id = sse_decode_String(deserializer);
-        return PluginBridgeError_Disabled(id: var_id);
+        return PluginBridgeError_NotFound(id: var_id);
       case 16:
+        var var_id = sse_decode_String(deserializer);
+        return PluginBridgeError_Disabled(id: var_id);
+      case 17:
         var var_method = sse_decode_String(deserializer);
         return PluginBridgeError_UnknownMethod(method: var_method);
-      case 17:
+      case 18:
         var var_detail = sse_decode_String(deserializer);
         return PluginBridgeError_InvalidArguments(detail: var_detail);
-      case 18:
+      case 19:
         var var_permission = sse_decode_String(deserializer);
         return PluginBridgeError_PermissionDenied(permission: var_permission);
-      case 19:
+      case 20:
         var var_code = sse_decode_String(deserializer);
         var var_message = sse_decode_String(deserializer);
         return PluginBridgeError_AppError(code: var_code, message: var_message);
-      case 20:
+      case 21:
         var var_detail = sse_decode_String(deserializer);
         return PluginBridgeError_Trap(detail: var_detail);
-      case 21:
-        return PluginBridgeError_DeadlineExceeded();
       case 22:
-        return PluginBridgeError_Cancelled();
+        return PluginBridgeError_DeadlineExceeded();
       case 23:
+        return PluginBridgeError_Cancelled();
+      case 24:
         var var_detail = sse_decode_String(deserializer);
         return PluginBridgeError_InvalidUiTree(detail: var_detail);
-      case 24:
-        return PluginBridgeError_PermissionsChanged();
       case 25:
+        return PluginBridgeError_PermissionsChanged();
+      case 26:
         var var_id = sse_decode_String(deserializer);
         return PluginBridgeError_Superseded(id: var_id);
-      case 26:
+      case 27:
         var var_detail = sse_decode_String(deserializer);
         return PluginBridgeError_Io(detail: var_detail);
       default:
         throw UnimplementedError('');
     }
+  }
+
+  @protected
+  PluginDisconnectReason sse_decode_plugin_disconnect_reason(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PluginDisconnectReason.values[inner];
   }
 
   @protected
@@ -30822,6 +30935,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginFaultKind sse_decode_plugin_fault_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PluginFaultKind.values[inner];
+  }
+
+  @protected
   PluginHookEvent sse_decode_plugin_hook_event(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -30841,6 +30961,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           serverId: var_serverId,
           transport: var_transport,
         );
+      case 2:
+        var var_serverId = sse_decode_String(deserializer);
+        var var_reason = sse_decode_plugin_disconnect_reason(deserializer);
+        return PluginHookEvent_ServerDisconnected(
+          serverId: var_serverId,
+          reason: var_reason,
+        );
+      case 3:
+        var var_serverId = sse_decode_String(deserializer);
+        var var_error = sse_decode_plugin_server_error_kind(deserializer);
+        return PluginHookEvent_ServerError(
+          serverId: var_serverId,
+          error: var_error,
+        );
+      case 4:
+        var var_serverId = sse_decode_String(deserializer);
+        return PluginHookEvent_ServerAdded(serverId: var_serverId);
+      case 5:
+        var var_serverId = sse_decode_String(deserializer);
+        return PluginHookEvent_ServerRemoved(serverId: var_serverId);
       default:
         throw UnimplementedError('');
     }
@@ -31051,6 +31191,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_wasmDigest = sse_decode_String(deserializer);
     var var_generation = sse_decode_u_64(deserializer);
     var var_enabled = sse_decode_bool(deserializer);
+    var var_tripped = sse_decode_opt_box_autoadd_plugin_tripped(deserializer);
     var var_isDev = sse_decode_bool(deserializer);
     var var_hasNativeUi = sse_decode_bool(deserializer);
     var var_hasServerCard = sse_decode_bool(deserializer);
@@ -31079,6 +31220,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       wasmDigest: var_wasmDigest,
       generation: var_generation,
       enabled: var_enabled,
+      tripped: var_tripped,
       isDev: var_isDev,
       hasNativeUi: var_hasNativeUi,
       hasServerCard: var_hasServerCard,
@@ -31290,6 +31432,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginServerErrorKind sse_decode_plugin_server_error_kind(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PluginServerErrorKind.values[inner];
+  }
+
+  @protected
   PluginStoreEntry sse_decode_plugin_store_entry(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_key = sse_decode_String(deserializer);
@@ -31315,6 +31466,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       revision: var_revision,
       byPlugin: var_byPlugin,
     );
+  }
+
+  @protected
+  PluginTripped sse_decode_plugin_tripped(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_entry = sse_decode_plugin_export_kind(deserializer);
+    var var_fault = sse_decode_plugin_fault_kind(deserializer);
+    return PluginTripped(entry: var_entry, fault: var_fault);
   }
 
   @protected
@@ -35431,6 +35590,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_plugin_tripped(
+    PluginTripped self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_plugin_tripped(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_plugin_watch_event(
     PluginWatchEvent self,
     SseSerializer serializer,
@@ -38662,6 +38830,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_plugin_tripped(
+    PluginTripped? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_plugin_tripped(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_plugin_watch_event(
     PluginWatchEvent? self,
     SseSerializer serializer,
@@ -39264,60 +39445,78 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case PluginBridgeError_UnsupportedApi(version: final version):
         sse_encode_i_32(8, serializer);
         sse_encode_u_32(version, serializer);
-      case PluginBridgeError_BadSignature():
+      case PluginBridgeError_HostVersion(
+        current: final current,
+        min: final min,
+        max: final max,
+      ):
         sse_encode_i_32(9, serializer);
-      case PluginBridgeError_ReservedPublisher():
+        sse_encode_String(current, serializer);
+        sse_encode_opt_String(min, serializer);
+        sse_encode_opt_String(max, serializer);
+      case PluginBridgeError_BadSignature():
         sse_encode_i_32(10, serializer);
-      case PluginBridgeError_PublisherChanged():
+      case PluginBridgeError_ReservedPublisher():
         sse_encode_i_32(11, serializer);
+      case PluginBridgeError_PublisherChanged():
+        sse_encode_i_32(12, serializer);
       case PluginBridgeError_IdMismatch(
         expected: final expected,
         actual: final actual,
       ):
-        sse_encode_i_32(12, serializer);
+        sse_encode_i_32(13, serializer);
         sse_encode_String(expected, serializer);
         sse_encode_String(actual, serializer);
       case PluginBridgeError_CompileFailed(detail: final detail):
-        sse_encode_i_32(13, serializer);
+        sse_encode_i_32(14, serializer);
         sse_encode_String(detail, serializer);
       case PluginBridgeError_NotFound(id: final id):
-        sse_encode_i_32(14, serializer);
-        sse_encode_String(id, serializer);
-      case PluginBridgeError_Disabled(id: final id):
         sse_encode_i_32(15, serializer);
         sse_encode_String(id, serializer);
-      case PluginBridgeError_UnknownMethod(method: final method):
+      case PluginBridgeError_Disabled(id: final id):
         sse_encode_i_32(16, serializer);
+        sse_encode_String(id, serializer);
+      case PluginBridgeError_UnknownMethod(method: final method):
+        sse_encode_i_32(17, serializer);
         sse_encode_String(method, serializer);
       case PluginBridgeError_InvalidArguments(detail: final detail):
-        sse_encode_i_32(17, serializer);
+        sse_encode_i_32(18, serializer);
         sse_encode_String(detail, serializer);
       case PluginBridgeError_PermissionDenied(permission: final permission):
-        sse_encode_i_32(18, serializer);
+        sse_encode_i_32(19, serializer);
         sse_encode_String(permission, serializer);
       case PluginBridgeError_AppError(code: final code, message: final message):
-        sse_encode_i_32(19, serializer);
+        sse_encode_i_32(20, serializer);
         sse_encode_String(code, serializer);
         sse_encode_String(message, serializer);
       case PluginBridgeError_Trap(detail: final detail):
-        sse_encode_i_32(20, serializer);
+        sse_encode_i_32(21, serializer);
         sse_encode_String(detail, serializer);
       case PluginBridgeError_DeadlineExceeded():
-        sse_encode_i_32(21, serializer);
-      case PluginBridgeError_Cancelled():
         sse_encode_i_32(22, serializer);
-      case PluginBridgeError_InvalidUiTree(detail: final detail):
+      case PluginBridgeError_Cancelled():
         sse_encode_i_32(23, serializer);
+      case PluginBridgeError_InvalidUiTree(detail: final detail):
+        sse_encode_i_32(24, serializer);
         sse_encode_String(detail, serializer);
       case PluginBridgeError_PermissionsChanged():
-        sse_encode_i_32(24, serializer);
-      case PluginBridgeError_Superseded(id: final id):
         sse_encode_i_32(25, serializer);
+      case PluginBridgeError_Superseded(id: final id):
+        sse_encode_i_32(26, serializer);
         sse_encode_String(id, serializer);
       case PluginBridgeError_Io(detail: final detail):
-        sse_encode_i_32(26, serializer);
+        sse_encode_i_32(27, serializer);
         sse_encode_String(detail, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_plugin_disconnect_reason(
+    PluginDisconnectReason self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -39334,6 +39533,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_plugin_export_kind(
     PluginExportKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_plugin_fault_kind(
+    PluginFaultKind self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -39361,6 +39569,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(1, serializer);
         sse_encode_String(serverId, serializer);
         sse_encode_String(transport, serializer);
+      case PluginHookEvent_ServerDisconnected(
+        serverId: final serverId,
+        reason: final reason,
+      ):
+        sse_encode_i_32(2, serializer);
+        sse_encode_String(serverId, serializer);
+        sse_encode_plugin_disconnect_reason(reason, serializer);
+      case PluginHookEvent_ServerError(
+        serverId: final serverId,
+        error: final error,
+      ):
+        sse_encode_i_32(3, serializer);
+        sse_encode_String(serverId, serializer);
+        sse_encode_plugin_server_error_kind(error, serializer);
+      case PluginHookEvent_ServerAdded(serverId: final serverId):
+        sse_encode_i_32(4, serializer);
+        sse_encode_String(serverId, serializer);
+      case PluginHookEvent_ServerRemoved(serverId: final serverId):
+        sse_encode_i_32(5, serializer);
+        sse_encode_String(serverId, serializer);
     }
   }
 
@@ -39567,6 +39795,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.wasmDigest, serializer);
     sse_encode_u_64(self.generation, serializer);
     sse_encode_bool(self.enabled, serializer);
+    sse_encode_opt_box_autoadd_plugin_tripped(self.tripped, serializer);
     sse_encode_bool(self.isDev, serializer);
     sse_encode_bool(self.hasNativeUi, serializer);
     sse_encode_bool(self.hasServerCard, serializer);
@@ -39734,6 +39963,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_plugin_server_error_kind(
+    PluginServerErrorKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_plugin_store_entry(
     PluginStoreEntry self,
     SseSerializer serializer,
@@ -39753,6 +39991,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_64(self.revision, serializer);
     sse_encode_list_record_string_u_64(self.byPlugin, serializer);
+  }
+
+  @protected
+  void sse_encode_plugin_tripped(PluginTripped self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_plugin_export_kind(self.entry, serializer);
+    sse_encode_plugin_fault_kind(self.fault, serializer);
   }
 
   @protected

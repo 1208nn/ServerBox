@@ -7020,6 +7020,16 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'ServerBox $version veya daha yeni bir sürüm gerekir';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'Yalnızca ServerBox $version ve önceki sürümlerde çalışır';
+  }
+
+  @override
   String get pluginErrBadSignature => 'Geçersiz paket imzası';
 
   @override
@@ -7049,6 +7059,20 @@ class AppLocalizationsTr extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return 'Eklenti devre dışı: $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return 'Art arda hatalardan sonra kapatıldı: $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => 'çöktü';
+
+  @override
+  String get pluginFaultCpu => 'aşırı CPU kullanımı';
+
+  @override
+  String get pluginFaultTimeout => 'zaman aşımı';
 
   @override
   String pluginErrUnknownMethod(String method) {

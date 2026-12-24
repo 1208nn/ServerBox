@@ -11999,6 +11999,18 @@ abstract class AppLocalizations {
   /// **'Unsupported API version: {version}'**
   String pluginErrUnsupportedApi(String version);
 
+  /// No description provided for @pluginErrHostTooOld.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs ServerBox {version} or newer'**
+  String pluginErrHostTooOld(String version);
+
+  /// No description provided for @pluginErrHostTooNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Only runs on ServerBox up to {version}'**
+  String pluginErrHostTooNew(String version);
+
   /// No description provided for @pluginErrBadSignature.
   ///
   /// In en, this message translates to:
@@ -12040,6 +12052,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Plugin is disabled: {id}'**
   String pluginErrDisabled(String id);
+
+  /// No description provided for @pluginTripped.
+  ///
+  /// In en, this message translates to:
+  /// **'Turned off after failing over and over: {reason}'**
+  String pluginTripped(String reason);
+
+  /// No description provided for @pluginFaultTrap.
+  ///
+  /// In en, this message translates to:
+  /// **'it crashed'**
+  String get pluginFaultTrap;
+
+  /// No description provided for @pluginFaultCpu.
+  ///
+  /// In en, this message translates to:
+  /// **'it used too much CPU'**
+  String get pluginFaultCpu;
+
+  /// No description provided for @pluginFaultTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'it did not finish in time'**
+  String get pluginFaultTimeout;
 
   /// No description provided for @pluginErrUnknownMethod.
   ///

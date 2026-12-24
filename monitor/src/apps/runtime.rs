@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use sbm_app_runtime::background::{BackgroundSpec, Notice, NoticeSeverity, TaskCadence, TaskSchedule};
+use sbm_app_runtime::hooks::{HookEvent, HookKind, settle_subscription};
 use sbm_app_runtime::probes::{ProbeDef, ProbeResult};
 use sbm_app_runtime::runtime::wit::sbm::app::{host as wit_host, http as wit_http};
 use sbm_app_runtime::runtime::wit::sbm::monitor::agent as wit_agent;
@@ -24,12 +25,13 @@ use tokio::sync::{mpsc, watch};
 use zeroize::Zeroizing;
 
 use super::AppJob;
+use crate::api::desk::{DeskEvent, Level as NoticeLevel, Source as NoticeSource};
 use crate::agent_mode::command::{self, Spec, Stream};
 use crate::api::server::AppState;
 use crate::stacks::job::Job;
 use crate::utils::lock::LockExt;
 
-pub use sbm_app_runtime::runtime::{AppError, CALL_WALL, MAX_MEMORY};
+pub use sbm_app_runtime::runtime::{AppError, CALL_WALL, HOOK_WALL, MAX_MEMORY};
 
 /// A job's script's longest run: an install over a slow line.
 const JOB_SCRIPT_TIMEOUT: Duration = Duration::from_secs(3 * 3600);
@@ -145,6 +147,41 @@ fn is_core_module(bytes: &[u8]) -> bool {
     bytes.get(..8) == Some(b"\0asm\x01\x00\x00\x00")
 }
 
+/// [outcome] of a call of [app]'s [entry], [`counted`].
+async fn settled<T>(
+    state: &Arc<AppState>,
+    app: &str,
+    expected_epoch: u64,
+    entry: ExportKind,
+    outcome: Result<T, InvokeError>,
+) -> Result<T, Failure> {
+    counted(state, app, expected_epoch, entry, outcome.as_ref().map(|_| ())).await;
+    outcome.map_err(Failure::from)
+}
+
+/// Has [app]'s breaker (`Apps::note_outcome`) count how a call of its [entry]
+/// ended: the owner is told when it stops the app.
+async fn counted(state: &Arc<AppState>, app: &str, expected_epoch: u64, entry: ExportKind, outcome: Result<(), &InvokeError>) {
+    let Some(tripped) = state.apps.note_outcome(app, expected_epoch, entry, outcome) else { return };
+    tracing::warn!(%app, "app stopped, it kept failing: {tripped:?}");
+    let params = serde_json::json!({ "app": app, "fault": tripped.fault });
+    let told = state
+        .desk
+        .notify(
+            &state.db,
+            NoticeLevel::Warning,
+            NoticeSource::App(app.to_string()),
+            &format!("{app} was stopped"),
+            "It failed several times in a row.",
+            Some(("app.stopped", &params)),
+        )
+        .await;
+    if let Err(e) = told {
+        tracing::warn!(%app, "app stopped notice: {e}");
+    }
+    state.desk.send(DeskEvent::Apps);
+}
+
 impl Backend {
     /// From the component's bytes ([sha256] their digest), through [cache].
     pub fn load(bytes: &[u8], sha256: &str, cache: &Path) -> Result<Self, LoadError> {
@@ -182,12 +219,9 @@ impl Backend {
     }
 
     /// Queries the component's declared probe list with a zero-capability host.
-    pub async fn probe_spec(&self) -> Result<Vec<ProbeDef>, Failure> {
-        let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
-        self.inner
-            .probe_spec(Vec::new(), host, None)
-            .await
-            .map_err(Failure::from)
+    pub async fn probe_spec(&self, state: &Arc<AppState>, app: &str, expected_epoch: u64) -> Result<Vec<ProbeDef>, Failure> {
+        let outcome = self.inner.probe_spec(Vec::new(), Arc::new(PureSpecHost), None).await;
+        settled(state, app, expected_epoch, ExportKind::Probe, outcome).await
     }
 
     /// Delivers host-collected probe payloads to `probes.parse()` using a
@@ -203,14 +237,39 @@ impl Backend {
         cancel: Option<watch::Receiver<bool>>,
     ) -> Result<(), Failure> {
         let host: Arc<dyn AppHost> = Arc::new(ProbeParseHost {
-            app_id,
-            state,
+            app_id: app_id.clone(),
+            state: state.clone(),
             expected_epoch,
         });
-        self.inner
-            .probe_parse(results, permissions, host, cancel)
-            .await
-            .map_err(Failure::from)
+        let outcome = self.inner.probe_parse(results, permissions, host, cancel).await;
+        settled(&state, &app_id, expected_epoch, ExportKind::Probe, outcome).await
+    }
+
+    /// Whether the component exports typed lifecycle hooks (`sbm:app/hooks`).
+    pub fn has_hooks(&self) -> bool {
+        self.inner.has_hooks()
+    }
+
+    /// The hook kinds the component subscribes to, asked with a
+    /// zero-capability host; `None` after a transient failure.
+    pub async fn hooks_subscribed(
+        &self,
+        state: &Arc<AppState>,
+        app: &str,
+        expected_epoch: u64,
+        cancel: watch::Receiver<bool>,
+    ) -> Option<Vec<HookKind>> {
+        let answer = self.inner.hooks_subscribed(Vec::new(), Arc::new(PureSpecHost), Some(cancel)).await;
+        counted(state, app, expected_epoch, ExportKind::Hook, answer.as_ref().map(|_| ())).await;
+        settle_subscription(answer)
+    }
+
+    /// Delivers [event] to `hooks.on-event` as [ctx] ([`Ctx::for_hook`]) allows.
+    pub async fn invoke_hook(&self, event: &HookEvent, ctx: Ctx, cancel: watch::Receiver<bool>) -> Result<(), Failure> {
+        let permissions = ctx.grant.permissions.clone();
+        let (state, app, epoch) = (ctx.grant.state.clone(), ctx.grant.app.clone(), ctx.expected_epoch);
+        let outcome = self.inner.invoke_hook(event, permissions, Arc::new(ctx), Some(cancel)).await;
+        settled(&state, &app, epoch, ExportKind::Hook, outcome).await
     }
 
     /// Whether the component exports `sbm:monitor/background` (`spec`, `run-watch`,
@@ -221,12 +280,9 @@ impl Backend {
 
     /// Queries the component's declared background watches and tasks with a
     /// zero-capability host.
-    pub async fn background_spec(&self) -> Result<BackgroundSpec, Failure> {
-        let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
-        self.inner
-            .background_spec(Vec::new(), host, None)
-            .await
-            .map_err(Failure::from)
+    pub async fn background_spec(&self, state: &Arc<AppState>, app: &str, expected_epoch: u64) -> Result<BackgroundSpec, Failure> {
+        let outcome = self.inner.background_spec(Vec::new(), Arc::new(PureSpecHost), None).await;
+        settled(state, app, expected_epoch, ExportKind::Background, outcome).await
     }
 
     /// Runs a declared periodic watch hook (`background.run-watch`).
@@ -243,16 +299,14 @@ impl Backend {
     ) -> Result<(), Failure> {
         let exec_allow = load_exec_allow(&state.db, &app_id).await;
         let host: Arc<dyn AppHost> = Arc::new(BackgroundHost {
-            app_id,
-            state,
+            app_id: app_id.clone(),
+            state: state.clone(),
             exec_allow,
             expected_epoch,
             deadline: Instant::now() + wall,
         });
-        self.inner
-            .background_run_watch(watch_id, permissions, host, cancel, wall)
-            .await
-            .map_err(Failure::from)
+        let outcome = self.inner.background_run_watch(watch_id, permissions, host, cancel, wall).await;
+        settled(&state, &app_id, expected_epoch, ExportKind::Background, outcome).await
     }
 
     /// Runs a declared scheduled task (`background.run-task`) in unattended mode.
@@ -269,16 +323,14 @@ impl Backend {
     ) -> Result<(), Failure> {
         let exec_allow = load_exec_allow(&state.db, &app_id).await;
         let host: Arc<dyn AppHost> = Arc::new(BackgroundHost {
-            app_id,
-            state,
+            app_id: app_id.clone(),
+            state: state.clone(),
             exec_allow,
             expected_epoch,
             deadline: Instant::now() + wall,
         });
-        self.inner
-            .background_run_task(task_id, permissions, host, cancel, wall)
-            .await
-            .map_err(Failure::from)
+        let outcome = self.inner.background_run_task(task_id, permissions, host, cancel, wall).await;
+        settled(&state, &app_id, expected_epoch, ExportKind::Background, outcome).await
     }
 
     /// Evicts idle resident Wasmtime Stores older than [max_age] (or all idle
@@ -290,10 +342,7 @@ impl Backend {
     /// Runs [name] of [kind] with [args] (an object by parameter name, in
     /// camelCase) as [ctx] allows; its value as JSON. A job runs until it
     /// returns or its job is cancelled; a call runs for [`CALL_WALL`] at most.
-    pub async fn invoke(&self, kind: Kind, name: &str, args: &Value, mut ctx: Ctx) -> Result<Value, Failure> {
-        if kind == Kind::Hook {
-            ctx.script_cap = Some(sbm_app_runtime::runtime::HOOK_WALL);
-        }
+    pub async fn invoke(&self, kind: Kind, name: &str, args: &Value, ctx: Ctx) -> Result<Value, Failure> {
         let permissions = ctx.grant.permissions.clone();
         let mut _cancel_guard = AbortOnDrop(None);
         let cancel_rx = if kind == Kind::Job
@@ -311,18 +360,20 @@ impl Backend {
             None
         };
 
+        let (state, app, epoch) = (ctx.grant.state.clone(), ctx.grant.app.clone(), ctx.expected_epoch);
         let host: Arc<dyn AppHost> = Arc::new(ctx);
         let wall = match kind {
             Kind::Job => None,
-            Kind::Hook => Some(sbm_app_runtime::runtime::HOOK_WALL),
+            Kind::Hook => Some(HOOK_WALL),
             Kind::Probe => Some(sbm_app_runtime::runtime::PROBE_WALL),
             Kind::Background => Some(sbm_app_runtime::runtime::BACKGROUND_SPEC_WALL),
             Kind::Call | Kind::Ui => Some(CALL_WALL),
         };
-        self.inner
+        let outcome = self
+            .inner
             .invoke_with_timeout(kind.into(), name, args, permissions, host, cancel_rx, wall)
-            .await
-            .map_err(Failure::from)
+            .await;
+        settled(&state, &app, epoch, kind.into(), outcome).await
     }
 }
 
@@ -347,7 +398,7 @@ impl ProbeParseHost {
 #[async_trait]
 impl AppHost for ProbeParseHost {
     fn resident_key(&self) -> Option<String> {
-        Some("probe:local".to_string())
+        Some(format!("probe\0{}", self.app_id))
     }
 
     fn plugin_id(&self) -> Option<&str> {
@@ -994,8 +1045,8 @@ pub struct Ctx {
     /// Lifecycle epoch captured when preparing the request so uninstall or
     /// replacement stops in-flight calls from recreating dirs or writing state.
     expected_epoch: u64,
-    /// Optional override capping script execution wall time (e.g. for hooks).
-    script_cap: Option<Duration>,
+    /// A lifecycle hook: the agent's own doing, with nobody waiting for it.
+    hook: bool,
     /// The job's private files, removed automatically when `Ctx` drops.
     #[cfg(unix)]
     private: Mutex<Vec<crate::api::machine::PrivateScript>>,
@@ -1015,10 +1066,16 @@ impl Ctx {
             password,
             app_job,
             expected_epoch,
-            script_cap: None,
+            hook: false,
             #[cfg(unix)]
             private: Mutex::new(Vec::new()),
         }
+    }
+
+    /// For a lifecycle hook: as a call with no sudo password, its scripts
+    /// bounded by the hook's own time.
+    pub fn for_hook(grant: Grant, expected_epoch: u64) -> Self {
+        Self { hook: true, ..Self::new(grant, None, None, expected_epoch) }
     }
 
     /// The same, for [app_job]: its lines, output tracking, and cancel.
@@ -1038,6 +1095,12 @@ impl Ctx {
         Ok(())
     }
 
+    /// The schedule is the person's to change: a hook only reads it, as a
+    /// watch or task does ([`BackgroundHost`]).
+    fn attended(&self) -> Result<(), AppError> {
+        if self.hook { Err(AppError::PermissionDenied("unattended".into())) } else { Ok(()) }
+    }
+
     pub fn expected_epoch(&self) -> u64 {
         self.expected_epoch
     }
@@ -1055,8 +1118,8 @@ impl Ctx {
     }
 
     fn script_timeout(&self) -> Duration {
-        if let Some(cap) = self.script_cap {
-            return cap;
+        if self.hook {
+            return HOOK_WALL;
         }
         if self.app_job.is_some() { JOB_SCRIPT_TIMEOUT } else { CALL_WALL }
     }
@@ -1445,7 +1508,10 @@ fn canonicalize_or_existing_ancestor(path: &Path) -> Option<PathBuf> {
 #[async_trait]
 impl AppHost for Ctx {
     fn resident_key(&self) -> Option<String> {
-        if self.app_job.is_some() || self.password.is_some() || self.grant.reach.is_err() {
+        if self.hook {
+            // Isolated per app so apps sharing a wasm digest cannot share guest memory.
+            Some(format!("hook\0{}", self.grant.app))
+        } else if self.app_job.is_some() || self.password.is_some() || self.grant.reach.is_err() {
             None
         } else {
             Some(format!("{}\0{}", self.grant.app, self.grant.user))
@@ -2011,6 +2077,7 @@ impl AppHost for Ctx {
         task_id: String,
         cadence: Option<TaskCadence>,
     ) -> Result<Vec<TaskSchedule>, AppError> {
+        self.attended()?;
         self.check_alive()?;
         crate::apps::background::set_schedule(
             &self.grant.state,
@@ -2022,6 +2089,7 @@ impl AppHost for Ctx {
     }
 
     async fn schedule_run_now(&self, task_id: String) -> Result<(), AppError> {
+        self.attended()?;
         self.check_alive()?;
         crate::apps::background::run_task_now(&self.grant.state, &self.grant.app, &task_id).await
     }

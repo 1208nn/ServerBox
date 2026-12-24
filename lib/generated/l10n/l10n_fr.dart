@@ -7121,6 +7121,16 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'Nécessite ServerBox $version ou une version ultérieure';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'Fonctionne uniquement avec ServerBox jusqu’à la version $version';
+  }
+
+  @override
   String get pluginErrBadSignature => 'Signature du paquet invalide';
 
   @override
@@ -7150,6 +7160,20 @@ class AppLocalizationsFr extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return 'Greffon désactivé : $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return 'Désactivé après des échecs répétés : $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => 'plantage';
+
+  @override
+  String get pluginFaultCpu => 'utilisation excessive du processeur';
+
+  @override
+  String get pluginFaultTimeout => 'délai dépassé';
 
   @override
   String pluginErrUnknownMethod(String method) {

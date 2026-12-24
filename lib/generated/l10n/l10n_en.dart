@@ -7023,6 +7023,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'Needs ServerBox $version or newer';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'Only runs on ServerBox up to $version';
+  }
+
+  @override
   String get pluginErrBadSignature => 'Invalid package signature';
 
   @override
@@ -7052,6 +7062,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return 'Plugin is disabled: $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return 'Turned off after failing over and over: $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => 'it crashed';
+
+  @override
+  String get pluginFaultCpu => 'it used too much CPU';
+
+  @override
+  String get pluginFaultTimeout => 'it did not finish in time';
 
   @override
   String pluginErrUnknownMethod(String method) {

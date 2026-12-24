@@ -50,6 +50,7 @@ my-plugin/
 | `permissions` | 权限白名单：`status`、`metrics`、`process`、`root`、`network`、`notifications`、`background`、`providers`。 |
 | `os` | 可选目标系统过滤（`linux`、`macos`、`darwin`、`windows`、`freebsd`、`bsd`、`other`）；留空表示全平台。 |
 | `hosts` | 可选目标宿主运行时数组（`"app"`、`"monitor"`）。留空或省略时保持向后兼容（`"web"` 推断支持 `"monitor"`，`"wasm"` 推断支持两者）。包含 `hosts` 或 `cardSlot` 的包需要 Monitor >= 0.6.0。 |
+| `minHostVersion`、`maxHostVersion` | 可选，各宿主支持的最低与最高版本（含边界），格式为 `major.minor.patch`：`{"app": "1.0.2206", "monitor": "0.7.0"}`。在安装或更新前检查；已安装的插件继续运行。早于该字段的 App 版本与 Monitor 0.6.x 会忽略它；Monitor < 0.6.0 会拒绝未知 manifest 字段。 |
 | `cardSlot` | 可选详情页默认槽位：`"compute"`、`"storage"`、`"network"`、`"hardware"`、`"system"` 或 `"card"`（独立卡片）。 |
 
 ## WIT 契约（`sbm:app@0.1.0` 与 `sbm:monitor@0.1.0`）
@@ -60,6 +61,7 @@ my-plugin/
   - 共享类型（`use sbm:app/types@0.1.0.{...}`）：`error`、`os`、`output`。
   - 导入（按需导入 `sbm:app/*@0.1.0`）：`host`（`log`、`locale`）、`shell`（`exec`）、`root`（`exec`）、`http`（`fetch`）、`job`（`line`、`run`、`run-root`）、`metrics`（`publish`、`query-latest`、`query-series`）以及 `store`（按插件隔离、带 TTL 与容量配额的分桶持久化 KV，Monitor 端为 SQLite，App 端为按插件/服务器隔离的文件存储）。
   - 导出：`sbm:app/ui@0.1.0`（`spec`、`action`、`card`）、`sbm:app/probes@0.1.0`（`spec`、`parse`）、`sbm:app/hooks@0.1.0`（`subscribed`、`on-event`），以及可选的自定义 `api` / `jobs`。
+  - 生命周期 hooks（`sbm:app/hooks`）：见[生命周期 hooks](#生命周期-hooks)。
 - **Monitor 专属能力（`sbm:monitor@0.1.0`）**：`agent`、流式下载 `http`、持久化 `series`、`notify`、`schedule` 及 `background` 导出。
 
 安装期会自动检查组件的 WIT 导入与导出：导入 `sbm:app/shell`、`sbm:app/root`、`sbm:app/http`、`sbm:monitor/http`、`sbm:monitor/notify`、`sbm:monitor/schedule` 或导出 `sbm:monitor/background` 时，必须在 `manifest.json` 中声明对应权限，否则安装会被直接拒绝。
@@ -77,9 +79,29 @@ world sensors {
 }
 ```
 
+## 生命周期 hooks
+
+导出 `sbm:app/hooks@0.1.0` 的插件在 `subscribed` 中声明需要的事件类型，并通过 `on-event` 接收事件：
+
+| 事件 | 触发时机 | `server-id` 之外的 payload | App | Monitor |
+|---|---|---|---|---|
+| `server-connected` | 服务器开始响应，包括失败后恢复 | `transport` | 支持 | 支持 |
+| `server-status` | 读取到服务器状态，每台服务器至多 10 秒一次 | `transport` | 支持 | 支持 |
+| `server-disconnected` | 原本可响应的服务器断开 | `reason`：`closed`、`edited`、`failed` | 支持 | 仅 `failed` |
+| `server-error` | 无法连接或读取服务器；每次中断通知一次，类型变化时再次通知 | `kind`：`unreachable`、`authentication`、`verification`、`interaction`、`configuration`、`status` | 支持 | 仅 `status` |
+| `server-added`、`server-removed` | App 中新增或移除服务器，包括由同步引起的变更 | 无 | 支持 | 不触发 |
+
+- 单个事件最多运行 10 秒，失败后不重试；使用已批准的权限，不提供 sudo 密码。App 端不同类型的事件可能同时运行。
+- payload 只包含 id 与类型，不包含地址、名称或错误文本。限定了服务器范围的插件只会收到范围内服务器的事件。
+- App 端除 `server-connected` 与 `server-status` 外，事件中的命令调用（`shell`、`argv`、`root`）均返回 `unavailable("serverNotConnected")`。`server-removed` 触发时该服务器的存储已删除，此时 `store` 为插件自身的存储，不属于任何服务器。
+- Monitor 上报的是自身所在机器，`server-id` 与 `transport` 均为 `local`。应用在 Monitor 运行期间获批或更新后，会再次收到 `server-connected`。
+- 宿主会跳过无法识别的事件类型。早于 `server-disconnected` 的宿主版本会丢弃整个订阅；插件需要兼容这些版本时，请只订阅 `server-connected` 与 `server-status`。
+
+`monitor/examples/plugin-native-demo` 会保存最近一次收到的事件。
+
 ## 兼容性
 
-包含 `hosts` 或 `cardSlot` 的包需要 **Monitor >= 0.6.0**（旧版本会拒绝未知 manifest 字段）。App 数据库 schema 已升至 **v56**（不支持降级打开），原原生页面（进程、服务、用户、防火墙、存储/S.M.A.R.T.、传感器、GPU、电池、共享、计划任务、`iperf`、跑分）均已迁为 `serverbox.*` 插件，并移除了 Crisp 状态布局样式。
+包含 `hosts`、`cardSlot`、`minHostVersion` 或 `maxHostVersion` 的包需要 **Monitor >= 0.6.0**（旧版本会拒绝未知 manifest 字段）。App 数据库 schema 已升至 **v56**（不支持降级打开），原原生页面（进程、服务、用户、防火墙、存储/S.M.A.R.T.、传感器、GPU、电池、共享、计划任务、`iperf`、跑分）均已迁为 `serverbox.*` 插件，并移除了 Crisp 状态布局样式。
 
 ## 声明式原生 UI（`sbm_plugin_sdk`）
 

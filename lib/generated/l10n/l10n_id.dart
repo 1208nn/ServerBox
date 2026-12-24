@@ -7020,6 +7020,16 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'Memerlukan ServerBox $version atau yang lebih baru';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'Hanya berjalan di ServerBox hingga $version';
+  }
+
+  @override
   String get pluginErrBadSignature => 'Tanda tangan paket tidak valid';
 
   @override
@@ -7049,6 +7059,20 @@ class AppLocalizationsId extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return 'Plugin dinonaktifkan: $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return 'Dinonaktifkan setelah gagal berulang kali: $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => 'mengalami crash';
+
+  @override
+  String get pluginFaultCpu => 'memakai CPU terlalu banyak';
+
+  @override
+  String get pluginFaultTimeout => 'tidak selesai tepat waktu';
 
   @override
   String pluginErrUnknownMethod(String method) {

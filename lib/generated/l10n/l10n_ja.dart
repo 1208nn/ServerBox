@@ -6766,6 +6766,16 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'ServerBox $version 以降が必要です';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'ServerBox $version までのバージョンでのみ動作します';
+  }
+
+  @override
   String get pluginErrBadSignature => 'パッケージ署名が不正です';
 
   @override
@@ -6793,6 +6803,20 @@ class AppLocalizationsJa extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return 'プラグインは無効です: $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return '失敗が続いたため無効になりました: $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => 'クラッシュ';
+
+  @override
+  String get pluginFaultCpu => 'CPU の使いすぎ';
+
+  @override
+  String get pluginFaultTimeout => 'タイムアウト';
 
   @override
   String pluginErrUnknownMethod(String method) {

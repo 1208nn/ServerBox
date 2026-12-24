@@ -7062,6 +7062,16 @@ class AppLocalizationsFa extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'به ServerBox نسخهٔ $version یا جدیدتر نیاز دارد';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'فقط روی ServerBox تا نسخهٔ $version اجرا می‌شود';
+  }
+
+  @override
   String get pluginErrBadSignature => 'امضای بسته نامعتبر است';
 
   @override
@@ -7091,6 +7101,20 @@ class AppLocalizationsFa extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return 'افزونه غیرفعال است: $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return 'پس از خطاهای پیاپی غیرفعال شد: $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => 'از کار افتاد';
+
+  @override
+  String get pluginFaultCpu => 'مصرف بیش از حد CPU';
+
+  @override
+  String get pluginFaultTimeout => 'به‌موقع تمام نشد';
 
   @override
   String pluginErrUnknownMethod(String method) {

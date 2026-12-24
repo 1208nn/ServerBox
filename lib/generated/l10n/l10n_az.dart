@@ -7021,6 +7021,16 @@ class AppLocalizationsAz extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'ServerBox $version və ya daha yeni versiya tələb olunur';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'Yalnız ServerBox $version və daha əvvəlki versiyalarda işləyir';
+  }
+
+  @override
   String get pluginErrBadSignature => 'Yanlış paket imzası';
 
   @override
@@ -7050,6 +7060,20 @@ class AppLocalizationsAz extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return 'Plagin söndürülüb: $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return 'Təkrarlanan xətalardan sonra söndürüldü: $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => 'çökdü';
+
+  @override
+  String get pluginFaultCpu => 'həddindən artıq CPU istifadəsi';
+
+  @override
+  String get pluginFaultTimeout => 'vaxtında bitmədi';
 
   @override
   String pluginErrUnknownMethod(String method) {

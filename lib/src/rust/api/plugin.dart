@@ -11,7 +11,7 @@ part 'plugin.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `app_http_client`, `fan_out_and_parse`, `get_manager`, `host_store_clear_bucket`, `host_store_delete`, `host_store_get`, `host_store_list`, `host_store_set`, `host_store_usage`, `invoke_inner`, `map_reqwest_err`, `reply_err`, `run_local_probe_cmd`, `shared_metrics`, `slot_lock`, `wait_cancel_signal`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppPolicyDnsResolver`, `DartHostBridge`, `ProbeParseHost`, `RuntimeSlot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_allow`, `exec_argv`, `exec_root_stdin`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_allow`, `http_fetch`, `http_fetch`, `job_line`, `job_run_root`, `job_run`, `locale`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `resolve`, `schedule_list`, `schedule_run_now`, `schedule_set`, `store_clear_bucket`, `store_clear_bucket`, `store_delete`, `store_delete`, `store_get`, `store_get`, `store_list`, `store_list`, `store_set`, `store_set`, `store_usage`, `store_usage`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_allow`, `exec_argv`, `exec_root_stdin`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_allow`, `http_fetch`, `http_fetch`, `job_line`, `job_run_root`, `job_run`, `locale`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `resolve`, `schedule_list`, `schedule_run_now`, `schedule_set`, `store_clear_bucket`, `store_clear_bucket`, `store_delete`, `store_delete`, `store_get`, `store_get`, `store_list`, `store_list`, `store_set`, `store_set`, `store_usage`, `store_usage`
 
 /// Allocates a fresh cancellation token for [`plugin_invoke_cancellable`].
 PluginCancelToken pluginCancelToken() =>
@@ -19,8 +19,16 @@ PluginCancelToken pluginCancelToken() =>
 
 /// Initializes the global plugin manager rooted at [root_dir] and starts the
 /// local dev-directory hot-reload watcher. Safe to call repeatedly.
-Future<void> pluginInit({required String rootDir}) =>
-    RustLib.instance.api.crateApiPluginPluginInit(rootDir: rootDir);
+///
+/// [host_version] is this app's own (`1.0.<build>`), for packages that name the
+/// versions they run on.
+Future<void> pluginInit({
+  required String rootDir,
+  required String hostVersion,
+}) => RustLib.instance.api.crateApiPluginPluginInit(
+  rootDir: rootDir,
+  hostVersion: hostVersion,
+);
 
 /// Subscribes to plugin installation, hot-reload, permission, toggle, and removal events.
 Future<PluginEventCursor> pluginSubscribeEvents() =>
@@ -368,6 +376,13 @@ sealed class PluginBridgeError
       PluginBridgeError_UnsupportedKind;
   const factory PluginBridgeError.unsupportedApi({required int version}) =
       PluginBridgeError_UnsupportedApi;
+
+  /// The package runs on this app from [min] to [max], and it is [current].
+  const factory PluginBridgeError.hostVersion({
+    required String current,
+    String? min,
+    String? max,
+  }) = PluginBridgeError_HostVersion;
   const factory PluginBridgeError.badSignature() =
       PluginBridgeError_BadSignature;
   const factory PluginBridgeError.reservedPublisher() =
@@ -410,6 +425,18 @@ sealed class PluginBridgeError
       PluginBridgeError_Io;
 }
 
+/// Why a server that was answering no longer is.
+enum PluginDisconnectReason {
+  /// Closed by the person or the app.
+  closed,
+
+  /// Its configuration changed.
+  edited,
+
+  /// It stopped answering.
+  failed,
+}
+
 /// Expected live plugin state enforced atomically at commit time so
 /// automatic updates cannot downgrade or reinstall a changed/removed plugin.
 class PluginExpectedInstall {
@@ -439,6 +466,18 @@ class PluginExpectedInstall {
 
 enum PluginExportKind { api, job, ui, hook, probe, background }
 
+/// How a plugin's calls kept ending.
+enum PluginFaultKind {
+  /// It crashed, or asked for more memory than it may have.
+  trap,
+
+  /// Its CPU time ran out.
+  cpu,
+
+  /// It did not finish in time.
+  timeout,
+}
+
 @freezed
 sealed class PluginHookEvent with _$PluginHookEvent {
   const PluginHookEvent._();
@@ -451,9 +490,28 @@ sealed class PluginHookEvent with _$PluginHookEvent {
     required String serverId,
     required String transport,
   }) = PluginHookEvent_ServerStatus;
+  const factory PluginHookEvent.serverDisconnected({
+    required String serverId,
+    required PluginDisconnectReason reason,
+  }) = PluginHookEvent_ServerDisconnected;
+  const factory PluginHookEvent.serverError({
+    required String serverId,
+    required PluginServerErrorKind error,
+  }) = PluginHookEvent_ServerError;
+  const factory PluginHookEvent.serverAdded({required String serverId}) =
+      PluginHookEvent_ServerAdded;
+  const factory PluginHookEvent.serverRemoved({required String serverId}) =
+      PluginHookEvent_ServerRemoved;
 }
 
-enum PluginHookKind { serverConnected, serverStatus }
+enum PluginHookKind {
+  serverConnected,
+  serverStatus,
+  serverDisconnected,
+  serverError,
+  serverAdded,
+  serverRemoved,
+}
 
 @freezed
 sealed class PluginHostCall with _$PluginHostCall {
@@ -590,6 +648,7 @@ class PluginInfo {
   final String wasmDigest;
   final BigInt generation;
   final bool enabled;
+  final PluginTripped? tripped;
   final bool isDev;
   final bool hasNativeUi;
   final bool hasServerCard;
@@ -619,6 +678,7 @@ class PluginInfo {
     required this.wasmDigest,
     required this.generation,
     required this.enabled,
+    this.tripped,
     required this.isDev,
     required this.hasNativeUi,
     required this.hasServerCard,
@@ -650,6 +710,7 @@ class PluginInfo {
       wasmDigest.hashCode ^
       generation.hashCode ^
       enabled.hashCode ^
+      tripped.hashCode ^
       isDev.hashCode ^
       hasNativeUi.hashCode ^
       hasServerCard.hashCode ^
@@ -683,6 +744,7 @@ class PluginInfo {
           wasmDigest == other.wasmDigest &&
           generation == other.generation &&
           enabled == other.enabled &&
+          tripped == other.tripped &&
           isDev == other.isDev &&
           hasNativeUi == other.hasNativeUi &&
           hasServerCard == other.hasServerCard &&
@@ -993,6 +1055,16 @@ class PluginSeriesPoint {
           value == other.value;
 }
 
+/// What kept a server from being reached or read.
+enum PluginServerErrorKind {
+  unreachable,
+  authentication,
+  verification,
+  interaction,
+  configuration,
+  status,
+}
+
 /// Single key-value entry returned by `sbm:app/store.list-entries`.
 class PluginStoreEntry {
   final String key;
@@ -1043,6 +1115,26 @@ class PluginTargetRevisions {
           runtimeType == other.runtimeType &&
           revision == other.revision &&
           byPlugin == other.byPlugin;
+}
+
+/// Why a plugin was turned off by the app: until it is turned on again,
+/// updated or reloaded.
+class PluginTripped {
+  final PluginExportKind entry;
+  final PluginFaultKind fault;
+
+  const PluginTripped({required this.entry, required this.fault});
+
+  @override
+  int get hashCode => entry.hashCode ^ fault.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginTripped &&
+          runtimeType == other.runtimeType &&
+          entry == other.entry &&
+          fault == other.fault;
 }
 
 @freezed

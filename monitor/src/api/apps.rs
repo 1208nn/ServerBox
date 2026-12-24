@@ -38,6 +38,7 @@ use aws_lc_rs::hmac;
 use ntex::http::StatusCode;
 use ntex::web::{self, HttpRequest, HttpResponse};
 use serde::{Deserialize, Serialize};
+use sbm_app_runtime::breaker::Tripped;
 use sha2::{Digest, Sha256};
 
 use crate::apps::catalog::{DeskCatalog, Offered, replaces};
@@ -193,6 +194,12 @@ pub fn check_manifest(m: &Manifest, first_party: bool) -> Result<(), Refusal> {
     }
     if !m.supports_host("monitor") {
         return Err(refused("unsupportedHost"));
+    }
+    if sbm_app_runtime::package::validate_host_versions(&m.min_host_version, &m.max_host_version).is_err() {
+        return Err(refused("invalidHostVersion"));
+    }
+    if m.check_host_version(crate::apps::host()).is_err() {
+        return Err(refused("unsupportedHostVersion"));
     }
     Ok(())
 }
@@ -415,6 +422,10 @@ pub struct Installed {
     /// (`POST /apps/{id}/ui`) rather than an iframe bundle (`ui/index.html`).
     #[serde(default)]
     pub native_ui: bool,
+    /// Why nothing of it runs, when it kept failing: until it is resumed
+    /// (`POST /apps/{id}/resume`), replaced or approved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<Tripped>,
 }
 
 type Row = (String, String, String, String, Option<String>, String, Option<String>, Option<String>, bool);
@@ -448,6 +459,7 @@ fn installed(row: Row) -> Option<Installed> {
         approved_at,
         signed_by,
         native_ui,
+        stopped: None,
     })
 }
 
@@ -607,6 +619,7 @@ pub async fn list(req: HttpRequest, state: Arc<AppState>) -> Result<HttpResponse
             let apps: Vec<Installed> = rows
                 .into_iter()
                 .filter_map(installed)
+                .map(|app| Installed { stopped: state.apps.stopped(&app.id), ..app })
                 .collect();
             Ok(HttpResponse::Ok().json(&serde_json::json!({ "apps": apps })))
         }
@@ -1231,6 +1244,21 @@ pub async fn approve(
     }
 }
 
+/// Lets an app that was stopped for failing over and over run again.
+pub async fn resume(
+    req: HttpRequest,
+    id: web::types::Path<String>,
+    state: Arc<AppState>,
+) -> Result<HttpResponse, WebError> {
+    require!(authz::acting_caller(&req, &state).await);
+    if !state.apps.resume(&id) {
+        return Ok(not_found());
+    }
+    audit(&req, &state, Action::Write, format!("app resume {}", id.as_str())).await;
+    state.desk.send(DeskEvent::Apps);
+    Ok(HttpResponse::NoContent().build())
+}
+
 pub async fn remove(
     req: HttpRequest,
     id: web::types::Path<String>,
@@ -1492,6 +1520,8 @@ mod tests {
             opens: Some(Opens { dirs: false, ext: vec!["md".into(), "txt".into()] }),
             keywords: vec![],
             os: Vec::new(),
+            min_host_version: BTreeMap::new(),
+            max_host_version: BTreeMap::new(),
             hosts: Vec::new(),
             card_slot: None,
             exec_allow: Vec::new(),
@@ -1549,6 +1579,9 @@ mod tests {
             (|m| m.hosts = vec!["cli".into()], "invalidHosts"),
             (|m| m.hosts = vec!["monitor".into(), "monitor".into()], "invalidHosts"),
             (|m| m.hosts = vec!["app".into()], "unsupportedHost"),
+            (|m| m.min_host_version = [("monitor".into(), "1".into())].into(), "invalidHostVersion"),
+            (|m| m.min_host_version = [("monitor".into(), "999.0.0".into())].into(), "unsupportedHostVersion"),
+            (|m| m.max_host_version = [("monitor".into(), "0.0.1".into())].into(), "unsupportedHostVersion"),
             (|m| m.http_allow = vec!["169.254.169.254".into()], "invalidHttpAllow"),
             (|m| m.http_allow = vec!["*".into()], "invalidHttpAllow"),
         ];
@@ -1557,6 +1590,11 @@ mod tests {
             change(&mut m);
             assert_eq!(check_manifest(&m, false).map_err(|r| r.error), Err(code), "{m:?}");
         }
+
+        // The App's own range says nothing of this host.
+        let mut for_a_newer_app = manifest();
+        for_a_newer_app.min_host_version = [("app".into(), "999.0.0".into())].into();
+        assert_eq!(check_manifest(&for_a_newer_app, false), Ok(()));
 
         // Forward compatibility: unknown optional fields in manifest.json are ignored.
         let mut with_future_field = serde_json::to_value(manifest()).unwrap();
@@ -1640,6 +1678,7 @@ mod tests {
             installed_at: String::new(),
             approved_at: None,
             native_ui: true,
+            stopped: None,
         };
         let make_pkg = |version: &str, signed_by: Option<&'static str>| {
             let mut m = manifest();

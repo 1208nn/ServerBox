@@ -7107,6 +7107,16 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String pluginErrHostTooOld(String version) {
+    return 'Benötigt ServerBox $version oder neuer';
+  }
+
+  @override
+  String pluginErrHostTooNew(String version) {
+    return 'Läuft nur mit ServerBox bis $version';
+  }
+
+  @override
   String get pluginErrBadSignature => 'Ungültige Paketsignatur';
 
   @override
@@ -7136,6 +7146,20 @@ class AppLocalizationsDe extends AppLocalizations {
   String pluginErrDisabled(String id) {
     return 'Plugin ist deaktiviert: $id';
   }
+
+  @override
+  String pluginTripped(String reason) {
+    return 'Nach wiederholten Fehlern abgeschaltet: $reason';
+  }
+
+  @override
+  String get pluginFaultTrap => 'Absturz';
+
+  @override
+  String get pluginFaultCpu => 'zu hohe CPU-Nutzung';
+
+  @override
+  String get pluginFaultTimeout => 'Zeitüberschreitung';
 
   @override
   String pluginErrUnknownMethod(String method) {

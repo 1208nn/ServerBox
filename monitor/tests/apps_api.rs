@@ -14,6 +14,7 @@ use serde_json::json;
 use server_box_monitor::api::{app_backend, apps};
 use server_box_monitor::api::auth::generate_token;
 use server_box_monitor::agent_mode::config;
+use server_box_monitor::apps::hooks;
 use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::core::config::Config;
 use server_box_monitor::utils::http::install_crypto;
@@ -59,6 +60,7 @@ async fn server_and_state(db: sqlx::SqlitePool) -> (TestServer, Arc<AppState>) {
                     .service(web::resource("/apps/catalog/{id}/install").route(web::post().to(apps::install_offered)))
                     .service(web::resource("/apps/{id}").route(web::delete().to(apps::remove)))
                     .service(web::resource("/apps/{id}/approval").route(web::put().to(apps::approve)))
+                    .service(web::resource("/apps/{id}/resume").route(web::post().to(apps::resume)))
                     .service(web::resource("/apps/{id}/launch").route(web::get().to(apps::launch)))
                     .service(web::resource("/apps/{id}/call").route(web::post().to(app_backend::call)))
                     .service(web::resource("/apps/{id}/ui").route(web::post().to(app_backend::ui)))
@@ -434,6 +436,38 @@ async fn a_backend_is_stopped_by_its_bounds() {
 }
 
 #[ntex::test]
+async fn an_app_that_keeps_trapping_is_stopped_until_resumed() {
+    let (srv, state) = server_and_state(common::database().await).await;
+    installed_backend(&srv, &[]).await;
+    let stopped = async || call(&srv, true, Method::GET, "/api/v1/apps", None).await.json["apps"][0]["stopped"].clone();
+    for _ in 0..sbm_app_runtime::breaker::TRIP_AFTER {
+        assert_eq!(stopped().await, json!(null));
+        assert_eq!(call_fn(&srv, "grow", json!(null)).await.json["error"], "trap");
+    }
+    assert_eq!(stopped().await, json!({ "entry": "api", "fault": "trap" }));
+    let r = call_fn(&srv, "refuse", json!(null)).await;
+    assert_eq!((r.status, r.json["error"].as_str()), (503, Some("appStopped")));
+    hooks::sampled_at(&state, true, std::time::Instant::now()).await;
+    let (kind, params): (String, String) = sqlx::query_as("SELECT kind, params FROM desk_notification").fetch_one(&state.db).await.unwrap();
+    assert_eq!((kind.as_str(), params.as_str()), ("app.stopped", r#"{"app":"acme.notes","fault":"trap"}"#));
+
+    let resume = async || call(&srv, true, Method::POST, "/api/v1/apps/acme.notes/resume", None).await.status;
+    assert_eq!(resume().await, 204);
+    assert_eq!(resume().await, 404, "not stopped any more");
+    assert_eq!(stopped().await, json!(null));
+    // No hook ran while it was stopped.
+    assert_eq!(get_fn(&srv, "events").await, "");
+
+    // New code, approved, starts with a clean slate.
+    for _ in 0..sbm_app_runtime::breaker::TRIP_AFTER {
+        call_fn(&srv, "grow", json!(null)).await;
+    }
+    assert_ne!(stopped().await, json!(null));
+    installed_backend(&srv, &[]).await;
+    assert_eq!(call_fn(&srv, "refuse", json!(null)).await.status, 409);
+}
+
+#[ntex::test]
 async fn host_functions_need_the_permission() {
     let srv = server().await;
     // Install-time import verification refuses a wasm importing `shell`/`root`/`http`
@@ -453,6 +487,123 @@ async fn host_functions_need_the_permission() {
     // `job` is a job's own.
     let r = call_fn(&srv, "lineOutside", json!(null)).await;
     assert_eq!(r.json, json!({ "error": "failedPrecondition", "message": "notAJob" }));
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle hooks (`sbm:app/hooks`)
+// ---------------------------------------------------------------------------
+
+const CONNECTED: &str = "connected local local";
+const STATUS: &str = "status local local";
+
+async fn put_fn(srv: &TestServer, key: &str, value: &str) {
+    assert_eq!(call_fn(srv, "put", json!({ "key": key, "value": value })).await.status, 200);
+}
+
+async fn get_fn(srv: &TestServer, key: &str) -> String {
+    call_fn(srv, "get", json!({ "key": key })).await.json["value"].as_str().unwrap_or_default().to_string()
+}
+
+/// The events the app was told of since this was last asked.
+async fn told(srv: &TestServer) -> Vec<String> {
+    let events = get_fn(srv, "events").await.lines().map(str::to_string).collect();
+    put_fn(srv, "events", "").await;
+    events
+}
+
+#[ntex::test]
+async fn an_app_is_told_of_the_machine_once_a_connection_and_not_too_often() {
+    let (srv, state) = server_and_state(common::database().await).await;
+    let t0 = std::time::Instant::now();
+    let after = |secs: u64| t0 + std::time::Duration::from_secs(secs);
+
+    // Installed and not approved: told nothing.
+    assert_eq!(install(&srv, wasm_package(probe(), PROBE_REQUIRED_PERMS)).await.status, 200);
+    hooks::sampled_at(&state, true, t0).await;
+    assert_eq!(approve(&srv, PROBE_REQUIRED_PERMS, common::PASSWORD).await.status, 200);
+    assert_eq!(told(&srv).await, Vec::<String>::new());
+
+    // Approved while the agent runs: told of the connection it missed.
+    hooks::sampled_at(&state, true, after(1)).await;
+    assert_eq!(told(&srv).await, [CONNECTED, STATUS]);
+    hooks::sampled_at(&state, true, after(4)).await;
+    assert_eq!(told(&srv).await, Vec::<String>::new());
+    hooks::sampled_at(&state, true, after(11)).await;
+    assert_eq!(told(&srv).await, [STATUS]);
+
+    // A sample that fails, told once; then one that succeeds: a new connection.
+    hooks::sampled_at(&state, false, after(12)).await;
+    assert_eq!(told(&srv).await, ["disconnected local failed", "error local status"]);
+    hooks::sampled_at(&state, false, after(13)).await;
+    assert_eq!(told(&srv).await, Vec::<String>::new());
+    hooks::sampled_at(&state, true, after(14)).await;
+    assert_eq!(told(&srv).await, [CONNECTED]);
+
+    // A replacement waits for its approval, and is told anew.
+    installed_backend(&srv, &["metrics"]).await;
+    hooks::sampled_at(&state, true, after(15)).await;
+    assert_eq!(told(&srv).await, [CONNECTED, STATUS]);
+}
+
+#[ntex::test]
+async fn a_hook_may_do_what_a_call_without_a_password_may() {
+    let (srv, state) = server_and_state(common::database().await).await;
+    installed_backend(&srv, &[]).await;
+    put_fn(&srv, "hook-run", "echo hi").await;
+    put_fn(&srv, "hook-root", "id -u").await;
+    hooks::sampled_at(&state, true, std::time::Instant::now()).await;
+    let ran = get_fn(&srv, "hook-ran").await;
+    assert!(ran.starts_with("Ok(\"hi"), "{ran}");
+    let rooted = get_fn(&srv, "hook-rooted").await;
+    assert!(rooted.contains("PermissionDenied") && rooted.contains("sudo"), "{rooted}");
+}
+
+#[cfg(unix)]
+#[ntex::test]
+async fn a_hook_runs_alone_and_ends_with_its_app() {
+    let (srv, state) = server_and_state(common::database().await).await;
+    installed_backend(&srv, &[]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let began = dir.path().join("began");
+    put_fn(&srv, "hook-run", &format!("echo x >> '{}'; sleep 60", began.display())).await;
+
+    let t0 = std::time::Instant::now();
+    let running = {
+        let state = state.clone();
+        ntex::rt::spawn(async move { hooks::sampled_at(&state, true, t0).await })
+    };
+    while !began.exists() {
+        assert!(t0.elapsed() < std::time::Duration::from_secs(8), "the hook did not begin");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+    // Due again, and still at it: the sample after does not wait for it.
+    let next = std::time::Instant::now();
+    hooks::sampled_at(&state, true, t0 + std::time::Duration::from_secs(30)).await;
+    assert!(next.elapsed() < std::time::Duration::from_secs(2));
+
+    let removed = std::time::Instant::now();
+    let body = json!({ "current_password": common::PASSWORD }).to_string().into_bytes();
+    let r = call(&srv, true, Method::DELETE, "/api/v1/apps/acme.notes", Some((body, "application/json"))).await;
+    assert_eq!(r.status, 204, "{}", r.json);
+    running.await.unwrap();
+    assert!(removed.elapsed() < std::time::Duration::from_secs(5), "{:?}", removed.elapsed());
+    // Neither the second sample nor the `status` left after `connected` ran it.
+    assert_eq!(std::fs::read_to_string(&began).unwrap(), "x\n");
+}
+
+#[cfg(unix)]
+#[ntex::test]
+async fn a_hook_is_stopped_at_its_wall() {
+    let (srv, state) = server_and_state(common::database().await).await;
+    installed_backend(&srv, &[]).await;
+    put_fn(&srv, "hook-run", "sleep 60").await;
+    let began = std::time::Instant::now();
+    hooks::sampled_at(&state, true, began).await;
+    // `connected`, then `status`.
+    let wall = server_box_monitor::apps::runtime::HOOK_WALL;
+    assert!((wall..wall * 2 + std::time::Duration::from_secs(5)).contains(&began.elapsed()), "{:?}", began.elapsed());
+    assert_eq!(told(&srv).await, [CONNECTED, STATUS]);
 }
 
 #[ntex::test]

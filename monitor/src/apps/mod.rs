@@ -3,6 +3,7 @@
 
 pub mod background;
 pub mod catalog;
+pub mod hooks;
 pub mod probes;
 pub mod runtime;
 pub mod store;
@@ -14,6 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use sbm_app_runtime::breaker::{Breaker, Tripped};
+use sbm_app_runtime::runtime::{ExportKind, InvokeError};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -29,6 +32,17 @@ const MAX_CALLS: usize = 8;
 const MAX_JOBS: usize = 4;
 /// Background watches/scheduled tasks running at once across apps.
 const MAX_BACKGROUND_RUNS: usize = 4;
+/// Apps told of a lifecycle event at once: each holds an instance, so apart
+/// from the calls'. One more waits its turn.
+const MAX_HOOK_RUNS: usize = 4;
+
+/// This agent, for `minHostVersion` and `maxHostVersion`.
+pub fn host() -> sbm_app_runtime::package::Host {
+    use sbm_app_runtime::package::HostVersion;
+    static VERSION: std::sync::LazyLock<HostVersion> =
+        std::sync::LazyLock::new(|| HostVersion::of_host(env!("CARGO_PKG_VERSION")).expect("a semver version"));
+    sbm_app_runtime::package::Host { name: "monitor", version: *VERSION }
+}
 
 /// How a job ended, beside its lines: the function's value or its error.
 #[derive(Clone, Serialize)]
@@ -186,6 +200,13 @@ pub struct Apps {
     pub watch_last_run: Mutex<HashMap<(String, String), Instant>>,
     /// In-flight guard preventing overlapping executions of the same watch or task.
     pub background_in_flight: Mutex<HashSet<(String, String)>>,
+    /// What each app was told through `sbm:app/hooks`.
+    pub hooks: Mutex<hooks::Hooks>,
+    /// Concurrency cap for lifecycle hooks.
+    pub hook_slots: Arc<tokio::sync::Semaphore>,
+    /// Each app's faults in a row, and why it is stopped once it is. In memory:
+    /// a restarted agent gives it another try.
+    breakers: Mutex<HashMap<String, (Breaker, Option<Tripped>)>>,
     /// Sliding-window rate limiter for `sbm:monitor/notify`.
     pub notice_limiter: Mutex<sbm_app_runtime::background::NoticeRateLimiter>,
     /// Per-app & global monotonic epochs bumped on install/upgrade/remove/approval
@@ -193,8 +214,9 @@ pub struct Apps {
     /// commit orphan state.
     probe_app_epochs: Mutex<EpochState>,
     /// Per-app cancellation signal sent when an app is removed, replaced, or
-    /// re-approved so in-flight background watches/tasks stop immediately.
-    background_cancels: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
+    /// re-approved so in-flight background watches/tasks stop immediately,
+    /// tagged with the lifecycle epoch it belongs to.
+    background_cancels: Mutex<HashMap<String, (u64, tokio::sync::watch::Sender<bool>)>>,
     /// Guards the background probe worker so monitoring ticks never overlap
     /// or block core telemetry collection.
     pub probe_running: Arc<AtomicBool>,
@@ -234,6 +256,9 @@ impl Apps {
             background_specs: Mutex::default(),
             watch_last_run: Mutex::default(),
             background_in_flight: Mutex::default(),
+            hooks: Mutex::default(),
+            breakers: Mutex::default(),
+            hook_slots: Arc::new(tokio::sync::Semaphore::new(MAX_HOOK_RUNS)),
             notice_limiter: Mutex::default(),
             probe_app_epochs: Mutex::default(),
             background_cancels: Mutex::default(),
@@ -308,25 +333,113 @@ impl Apps {
         self.stores.remove_plugin(app_id).await;
     }
 
-    /// Drops cached probe and background state for [app_id], cancels any
-    /// in-flight background runs, and bumps its epoch so finishing runs never
+    /// Drops cached probe, background and hook state for [app_id], cancels any
+    /// in-flight background runs and hooks, and bumps its epoch so finishing runs never
     /// commit orphan state.
     pub fn remove_plugin_probes(&self, app_id: &str) {
         self.probe_scheduler.locked().remove_plugin(app_id);
         self.watch_last_run.locked().retain(|(id, _), _| id != app_id);
         self.notice_limiter.locked().remove_plugin(app_id);
-        if let Some(tx) = self.background_cancels.locked().remove(app_id) {
+        let old_cancel = {
+            let mut cancels = self.background_cancels.locked();
+            self.probe_app_epochs.locked().bump_app(app_id);
+            cancels.remove(app_id).map(|(_, tx)| tx)
+        };
+        if let Some(tx) = old_cancel {
             let _ = tx.send(true);
         }
-        self.probe_app_epochs.locked().bump_app(app_id);
+        // After the epoch: a hook visit writes only while it still holds.
+        self.hooks.locked().forget(app_id);
+        self.breakers.locked().remove(app_id);
+    }
+
+    /// Why [app_id] is stopped for failing over and over, when it is: nothing of
+    /// it runs until [`Self::resume`], its replacement or its approval.
+    pub fn stopped(&self, app_id: &str) -> Option<Tripped> {
+        self.breakers.locked().get(app_id).and_then(|(_, tripped)| *tripped)
+    }
+
+    /// Lets [app_id] run again; false when it was not stopped.
+    pub fn resume(&self, app_id: &str) -> bool {
+        let new_epoch = {
+            let mut breakers = self.breakers.locked();
+            if !breakers.get(app_id).is_some_and(|(_, tripped)| tripped.is_some()) {
+                return false;
+            }
+            breakers.remove(app_id);
+            let mut epochs = self.probe_app_epochs.locked();
+            epochs.bump_app(app_id);
+            epochs.current(app_id)
+        };
+        let old_cancel = {
+            let mut cancels = self.background_cancels.locked();
+            if cancels.get(app_id).is_some_and(|(ep, _)| *ep < new_epoch) {
+                cancels.remove(app_id).map(|(_, tx)| tx)
+            } else {
+                None
+            }
+        };
+        if let Some(tx) = old_cancel {
+            let _ = tx.send(true);
+        }
+        true
+    }
+
+    /// Takes in how a call of [app_id]'s [entry] ended: the reason when this one
+    /// stops the app, whose background runs are cancelled then.
+    pub fn note_outcome(
+        &self,
+        app_id: &str,
+        expected_epoch: u64,
+        entry: ExportKind,
+        outcome: Result<(), &InvokeError>,
+    ) -> Option<Tripped> {
+        let tripped = {
+            let mut breakers = self.breakers.locked();
+            // With the lock: [`Self::remove_plugin_probes`] moves the epoch on and
+            // then clears the count, so one of before is not counted after.
+            if self.probe_app_epoch(app_id) != expected_epoch {
+                return None;
+            }
+            let (breaker, stopped) = breakers.entry(app_id.to_string()).or_default();
+            if stopped.is_some() {
+                return None;
+            }
+            *stopped = breaker.record(entry, outcome);
+            (*stopped)?
+        };
+        let tx = {
+            let mut cancels = self.background_cancels.locked();
+            if cancels.get(app_id).is_some_and(|(ep, _)| *ep == expected_epoch) {
+                cancels.remove(app_id).map(|(_, tx)| tx)
+            } else {
+                None
+            }
+        };
+        if let Some(tx) = tx {
+            let _ = tx.send(true);
+        }
+        Some(tripped)
     }
 
     /// Subscribes to the cancellation signal for [app_id]'s background runs.
     pub fn background_cancel_rx(&self, app_id: &str) -> tokio::sync::watch::Receiver<bool> {
-        let mut map = self.background_cancels.locked();
-        map.entry(app_id.to_string())
-            .or_insert_with(|| tokio::sync::watch::channel(false).0)
-            .subscribe()
+        let (rx, replaced) = {
+            let mut map = self.background_cancels.locked();
+            let epoch = self.probe_app_epoch(app_id);
+            if let Some((ep, tx)) = map.get(app_id)
+                && *ep == epoch
+            {
+                return tx.subscribe();
+            }
+            let (tx, rx) = tokio::sync::watch::channel(false);
+            let old = map.insert(app_id.to_string(), (epoch, tx)).map(|(_, tx)| tx);
+            (rx, old)
+        };
+        if let Some(old_tx) = replaced {
+            let _ = old_tx.send(true);
+        }
+        rx
     }
 
     /// Returns the current lifecycle epoch for [app_id]'s probes.
@@ -372,32 +485,35 @@ impl Apps {
     /// global lifecycle epoch (invalidating even apps with implicit epoch 0),
     /// then cancel and drop every running app job and background/probe run.
     ///
-    /// Lock ordering matches [`Self::begin_if_epoch`] (`probe_app_epochs` before
-    /// `jobs`) so a concurrent `start_job` cannot insert a job after the drain.
+    /// Lock ordering matches [`Self::background_cancel_rx`] and
+    /// [`Self::begin_if_epoch`] (`background_cancels` -> `probe_app_epochs` ->
+    /// `jobs`) so a concurrent caller cannot insert a new-epoch job or cancel
+    /// sender before the drain completes.
     pub fn end_all_jobs(&self) {
-        let jobs: Vec<Arc<AppJob>> = {
+        let (jobs, cancels): (Vec<Arc<AppJob>>, Vec<tokio::sync::watch::Sender<bool>>) = {
+            let mut cancels = self.background_cancels.locked();
             let mut epochs = self.probe_app_epochs.locked();
             epochs.bump_all();
-            self.jobs
+            let jobs = self
+                .jobs
                 .locked()
                 .drain()
                 .filter_map(|(_, slot)| slot.last)
-                .collect()
+                .collect();
+            let drained_cancels = cancels.drain().map(|(_, (_, tx))| tx).collect();
+            (jobs, drained_cancels)
         };
         for app_job in jobs {
             if app_job.job.running() {
                 app_job.job.cancel();
             }
         }
-        let cancels: Vec<tokio::sync::watch::Sender<bool>> = self
-            .background_cancels
-            .locked()
-            .drain()
-            .map(|(_, tx)| tx)
-            .collect();
         for tx in cancels {
             let _ = tx.send(true);
         }
+        // After the epoch, as in [`Self::remove_plugin_probes`].
+        self.hooks.locked().forget_all();
+        self.breakers.locked().clear();
     }
 
     /// [app] went: its folder too.
@@ -474,6 +590,37 @@ mod tests {
     }
 
     #[test]
+    fn faults_of_before_a_replacement_are_not_the_new_ones() {
+        let apps = Apps::new(None);
+        let app = "serverbox.test";
+        let trap = InvokeError::Trap(String::new());
+        let fault = |epoch| apps.note_outcome(app, epoch, ExportKind::Api, Err(&trap));
+        let old = apps.probe_app_epoch(app);
+        for _ in 1..sbm_app_runtime::breaker::TRIP_AFTER {
+            assert_eq!(fault(old), None);
+        }
+        apps.remove_plugin_probes(app);
+        assert_eq!(fault(old), None, "of the one replaced");
+        for _ in 1..sbm_app_runtime::breaker::TRIP_AFTER {
+            assert_eq!(fault(apps.probe_app_epoch(app)), None);
+        }
+        // Calling resume before the breaker trips must not clear the fault count.
+        assert!(!apps.resume(app));
+        assert!(fault(apps.probe_app_epoch(app)).is_some());
+        assert!(apps.stopped(app).is_some());
+        assert!(apps.resume(app));
+        assert!(apps.stopped(app).is_none());
+
+        // Re-trip and confirm end_all_jobs resets all breakers.
+        for _ in 0..sbm_app_runtime::breaker::TRIP_AFTER {
+            let _ = fault(apps.probe_app_epoch(app));
+        }
+        assert!(apps.stopped(app).is_some());
+        apps.end_all_jobs();
+        assert!(apps.stopped(app).is_none(), "every app starts over");
+    }
+
+    #[test]
     fn end_all_jobs_cancels_running_jobs_and_bumps_implicit_zero_epochs() {
         let apps = Apps::new(None);
         let rx = apps.background_cancel_rx("serverbox.test");
@@ -492,5 +639,44 @@ mod tests {
             apps.begin_if_epoch("serverbox.never_touched", "run", untouched_epoch).err(),
             Some(BeginError::StaleEpoch)
         );
+    }
+
+    #[test]
+    fn resume_bumps_epoch_and_isolates_stale_outcomes_and_cancels() {
+        let apps = Apps::new(None);
+        let app = "serverbox.test";
+        let trap = InvokeError::Trap(String::new());
+        let old_epoch = apps.probe_app_epoch(app);
+        let old_rx = apps.background_cancel_rx(app);
+
+        for _ in 0..sbm_app_runtime::breaker::TRIP_AFTER {
+            let _ = apps.note_outcome(app, old_epoch, ExportKind::Api, Err(&trap));
+        }
+        assert!(apps.stopped(app).is_some());
+        assert!(*old_rx.borrow());
+
+        assert!(apps.resume(app));
+        let new_epoch = apps.probe_app_epoch(app);
+        assert_ne!(new_epoch, old_epoch);
+        let new_rx = apps.background_cancel_rx(app);
+        assert!(!*new_rx.borrow());
+
+        // Late failures from before resume must neither trip the breaker nor cancel new runs.
+        for _ in 0..sbm_app_runtime::breaker::TRIP_AFTER {
+            assert_eq!(apps.note_outcome(app, old_epoch, ExportKind::Api, Err(&trap)), None);
+        }
+        assert!(apps.stopped(app).is_none());
+        assert!(!*new_rx.borrow());
+    }
+
+    #[test]
+    fn background_cancel_rx_cancels_replaced_older_epoch_sender() {
+        let apps = Apps::new(None);
+        let app = "serverbox.test";
+        let old_rx = apps.background_cancel_rx(app);
+        apps.probe_app_epochs.locked().bump_app(app);
+        let new_rx = apps.background_cancel_rx(app);
+        assert!(*old_rx.borrow());
+        assert!(!*new_rx.borrow());
     }
 }
