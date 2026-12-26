@@ -1,3 +1,5 @@
+import 'package:server_box/core/utils/tailnet.dart';
+
 bool isSecureRemoteEndpoint(Uri uri, {bool allowInsecure = false}) {
   if (!uri.hasScheme || uri.host.isEmpty) return false;
   if (uri.scheme.toLowerCase() == 'https') return true;
@@ -6,5 +8,6 @@ bool isSecureRemoteEndpoint(Uri uri, {bool allowInsecure = false}) {
   final host = uri.host.toLowerCase();
   return host == 'localhost' ||
       host == '127.0.0.1' ||
-      host == '::1';
+      host == '::1' ||
+      isTailnetHost(host);
 }

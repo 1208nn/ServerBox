@@ -1980,7 +1980,7 @@ extension _Actions on _ServerEditPageState {
     final needsInsecureOptIn = pruned.routes.any((r) {
       if (!r.enabled) return false;
       final n = merged.nodesById[r.nodeId];
-      return n is MonitorNode && n.url.isScheme('http') && !n.allowInsecure;
+      return n is MonitorNode && n.needsInsecureOptIn;
     });
     if (needsInsecureOptIn) {
       Toast.warn(
