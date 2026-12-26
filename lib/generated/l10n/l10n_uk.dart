@@ -2030,6 +2030,15 @@ class AppLocalizationsUk extends AppLocalizations {
   String get pushJsonInvalid => 'не є припустимим JSON';
 
   @override
+  String get pushAddThisDevice => 'Додати цей пристрій';
+
+  @override
+  String get pushFillThisDeviceToken => 'Використати токен цього пристрою';
+
+  @override
+  String get pushTokenUnavailable => 'Не вдалося отримати APNs-токен цього пристрою';
+
+  @override
   String get dataRetention => 'Зберігання даних';
 
   @override

@@ -2032,6 +2032,15 @@ class AppLocalizationsRu extends AppLocalizations {
   String get pushJsonInvalid => 'не является допустимым JSON';
 
   @override
+  String get pushAddThisDevice => 'Добавить это устройство';
+
+  @override
+  String get pushFillThisDeviceToken => 'Использовать токен этого устройства';
+
+  @override
+  String get pushTokenUnavailable => 'Не удалось получить APNs-токен этого устройства';
+
+  @override
   String get dataRetention => 'Хранение данных';
 
   @override

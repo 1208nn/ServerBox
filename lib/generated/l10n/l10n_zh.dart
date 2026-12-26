@@ -1884,6 +1884,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pushJsonInvalid => '不是合法的 JSON';
 
   @override
+  String get pushAddThisDevice => '添加本机';
+
+  @override
+  String get pushFillThisDeviceToken => '填入本机 Token';
+
+  @override
+  String get pushTokenUnavailable => '无法获取本机 APNs Token';
+
+  @override
   String get dataRetention => '数据保留';
 
   @override
@@ -9173,6 +9182,15 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get pushJsonInvalid => '不是合法的 JSON';
+
+  @override
+  String get pushAddThisDevice => '新增本機';
+
+  @override
+  String get pushFillThisDeviceToken => '填入本機 Token';
+
+  @override
+  String get pushTokenUnavailable => '無法取得本機 APNs Token';
 
   @override
   String get dataRetention => '資料保留';

@@ -1928,6 +1928,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get pushJsonInvalid => '유효한 JSON이 아닙니다';
 
   @override
+  String get pushAddThisDevice => '이 기기 추가';
+
+  @override
+  String get pushFillThisDeviceToken => '이 기기의 토큰 사용';
+
+  @override
+  String get pushTokenUnavailable => '이 기기의 APNs 토큰을 읽을 수 없습니다';
+
+  @override
   String get dataRetention => '데이터 보관';
 
   @override

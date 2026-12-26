@@ -2028,6 +2028,15 @@ class AppLocalizationsFa extends AppLocalizations {
   String get pushJsonInvalid => 'یک JSON معتبر نیست';
 
   @override
+  String get pushAddThisDevice => 'افزودن این دستگاه';
+
+  @override
+  String get pushFillThisDeviceToken => 'استفاده از توکن این دستگاه';
+
+  @override
+  String get pushTokenUnavailable => 'خواندن توکن APNs این دستگاه ممکن نشد';
+
+  @override
   String get dataRetention => 'نگهداری داده‌ها';
 
   @override

@@ -2015,6 +2015,15 @@ class AppLocalizationsTr extends AppLocalizations {
   String get pushJsonInvalid => 'geçerli bir JSON değil';
 
   @override
+  String get pushAddThisDevice => 'Bu cihazı ekle';
+
+  @override
+  String get pushFillThisDeviceToken => 'Bu cihazın jetonunu kullan';
+
+  @override
+  String get pushTokenUnavailable => 'Bu cihazın APNs jetonu okunamadı';
+
+  @override
   String get dataRetention => 'Veri saklama';
 
   @override

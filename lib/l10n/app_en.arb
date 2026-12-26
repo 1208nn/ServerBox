@@ -2614,6 +2614,18 @@
   "@pushJsonInvalid": {
     "description": "User-facing label or message for push json invalid."
   },
+  "pushAddThisDevice": "Add this device",
+  "pushFillThisDeviceToken": "Use this device's token",
+  "pushTokenUnavailable": "Could not read this device's APNs token",
+  "@pushAddThisDevice": {
+    "description": "Action label to add this iOS device as a push channel."
+  },
+  "@pushFillThisDeviceToken": {
+    "description": "Action label to fill the iOS push token from this device."
+  },
+  "@pushTokenUnavailable": {
+    "description": "Error shown when this device APNs token cannot be read."
+  },
   "dataRetention": "Data retention",
   "@dataRetention": {
     "description": "User-facing label or message for data retention."

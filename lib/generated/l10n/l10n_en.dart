@@ -2021,6 +2021,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pushJsonInvalid => 'is not valid JSON';
 
   @override
+  String get pushAddThisDevice => 'Add this device';
+
+  @override
+  String get pushFillThisDeviceToken => 'Use this device\'s token';
+
+  @override
+  String get pushTokenUnavailable => 'Could not read this device\'s APNs token';
+
+  @override
   String get dataRetention => 'Data retention';
 
   @override

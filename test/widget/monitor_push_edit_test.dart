@@ -68,6 +68,20 @@ void main() {
 
   Finder field(String label) => find.widgetWithText(TextField, label);
 
+  test('a local iOS channel starts from the ios template', () {
+    final entry = localIosPushEntry(token: 'apns-token', name: 'phone');
+    expect(entry.name, 'phone');
+    expect(entry.pushType, 'ios');
+    expect(entry.fromIndex, isNull);
+    expect(entry.config, {
+      'token': 'apns-token',
+      'title': 'ServerBox Monitor',
+      'content': '{{message}}',
+      'body_regex': '.*',
+      'code': 200,
+    });
+  });
+
   testWidgets("a type's settings the channel lacks are offered blank", (
     tester,
   ) async {

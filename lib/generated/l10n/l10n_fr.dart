@@ -2044,6 +2044,15 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pushJsonInvalid => 'n’est pas un JSON valide';
 
   @override
+  String get pushAddThisDevice => 'Ajouter cet appareil';
+
+  @override
+  String get pushFillThisDeviceToken => 'Utiliser le jeton de cet appareil';
+
+  @override
+  String get pushTokenUnavailable => 'Impossible de lire le jeton APNs de cet appareil';
+
+  @override
   String get dataRetention => 'Conservation des données';
 
   @override

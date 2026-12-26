@@ -2023,6 +2023,15 @@ class AppLocalizationsId extends AppLocalizations {
   String get pushJsonInvalid => 'bukan JSON yang valid';
 
   @override
+  String get pushAddThisDevice => 'Tambahkan perangkat ini';
+
+  @override
+  String get pushFillThisDeviceToken => 'Gunakan token perangkat ini';
+
+  @override
+  String get pushTokenUnavailable => 'Tidak dapat membaca token APNs perangkat ini';
+
+  @override
   String get dataRetention => 'Penyimpanan data';
 
   @override

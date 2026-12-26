@@ -2031,6 +2031,15 @@ class AppLocalizationsNl extends AppLocalizations {
   String get pushJsonInvalid => 'is geen geldige JSON';
 
   @override
+  String get pushAddThisDevice => 'Dit apparaat toevoegen';
+
+  @override
+  String get pushFillThisDeviceToken => 'Token van dit apparaat gebruiken';
+
+  @override
+  String get pushTokenUnavailable => 'Kan het APNs-token van dit apparaat niet lezen';
+
+  @override
   String get dataRetention => 'Gegevensbewaring';
 
   @override

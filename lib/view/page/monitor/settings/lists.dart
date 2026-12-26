@@ -12,11 +12,14 @@
 /// something actually changed.
 library;
 
+import 'dart:io';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/utils/apns_token.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
 import 'package:server_box/data/res/url.dart';
@@ -388,12 +391,17 @@ final class MonitorPushListArgs {
 
   final void Function(List<MonitorPushEntry>) onChanged;
 
+  /// Fetches this device's APNs token for the iOS "add this device" action.
+  /// Defaults to [requestApnsPushToken].
+  final Future<String?> Function()? requestPushToken;
+
   const MonitorPushListArgs({
     required this.pushes,
     required this.push,
     required this.rateCtrl,
     required this.run,
     required this.onChanged,
+    this.requestPushToken,
   });
 }
 
@@ -446,6 +454,15 @@ final class _MonitorPushListPageState
               ),
               onTap: () => _editPush(idx),
             ).cardx,
+          if (isIOS &&
+              (push == null ||
+                  push.pushTypes.isEmpty ||
+                  push.pushTypes.contains('ios')))
+            Btn.icon(
+              icon: const Icon(Icons.phone_iphone, size: 18),
+              text: l10n.pushAddThisDevice,
+              onTap: _addLocalIosPush,
+            ),
           MonitorUi.addBtn(() => _editPush(null)),
           if (push?.appliesOnRestart ?? true)
             Padding(
@@ -482,6 +499,24 @@ final class _MonitorPushListPageState
     _emit(ref.read(_pushListProvider(_stateKey).notifier).removeAt(idx));
   }
 
+  Future<void> _addLocalIosPush() async {
+    final request = widget.args.requestPushToken ?? requestApnsPushToken;
+    final token = await request();
+    if (!mounted) return;
+    if (token == null || token.isEmpty) {
+      Toast.error(l10n.pushTokenUnavailable);
+      return;
+    }
+    final host = Platform.localHostname.trim();
+    final entry = localIosPushEntry(
+      token: token,
+      name: host.isEmpty ? l10n.thisDevice : host,
+    );
+    _emit(
+      ref.read(_pushListProvider(_stateKey).notifier).upsert(null, entry),
+    );
+  }
+
   Future<void> _editPush(int? idx) async {
     final push = widget.args.push;
     final pushes = ref.read(_pushListProvider(_stateKey));
@@ -494,6 +529,7 @@ final class _MonitorPushListPageState
         entry: entry,
         pushTypes: push?.pushTypes ?? const [],
         run: widget.args.run,
+        requestPushToken: widget.args.requestPushToken,
       ),
     );
     if (edited == null || !mounted) return;

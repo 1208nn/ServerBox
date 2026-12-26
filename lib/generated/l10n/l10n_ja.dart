@@ -1926,6 +1926,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get pushJsonInvalid => '有効な JSON ではありません';
 
   @override
+  String get pushAddThisDevice => 'このデバイスを追加';
+
+  @override
+  String get pushFillThisDeviceToken => 'このデバイスのトークンを使用';
+
+  @override
+  String get pushTokenUnavailable => 'このデバイスの APNs トークンを取得できませんでした';
+
+  @override
   String get dataRetention => 'データ保持';
 
   @override

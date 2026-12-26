@@ -2039,6 +2039,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String get pushJsonInvalid => 'ist kein gültiges JSON';
 
   @override
+  String get pushAddThisDevice => 'Dieses Gerät hinzufügen';
+
+  @override
+  String get pushFillThisDeviceToken => 'Token dieses Geräts verwenden';
+
+  @override
+  String get pushTokenUnavailable => 'APNs-Token dieses Geräts konnte nicht gelesen werden';
+
+  @override
   String get dataRetention => 'Datenaufbewahrung';
 
   @override

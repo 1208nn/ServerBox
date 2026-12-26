@@ -2027,6 +2027,15 @@ class AppLocalizationsAz extends AppLocalizations {
   String get pushJsonInvalid => 'düzgün JSON deyil';
 
   @override
+  String get pushAddThisDevice => 'Bu cihazı əlavə et';
+
+  @override
+  String get pushFillThisDeviceToken => 'Bu cihazın tokenindən istifadə et';
+
+  @override
+  String get pushTokenUnavailable => 'Bu cihazın APNs tokeni oxunmadı';
+
+  @override
   String get dataRetention => 'Məlumatların saxlanması';
 
   @override
