@@ -82,6 +82,35 @@ void main() {
     });
   });
 
+  test('an iOS channel holding this device token is found', () {
+    const local = MonitorPushEntry(
+      name: 'phone',
+      pushType: 'ios',
+      config: {'token': 'apns-token'},
+    );
+    const other = MonitorPushEntry(
+      name: 'other-ios',
+      pushType: 'ios',
+      config: {'token': 'other-token'},
+    );
+    const withheld = MonitorPushEntry(
+      name: 'withheld',
+      pushType: 'ios',
+      config: {'token': null},
+    );
+    const nonIos = MonitorPushEntry(
+      name: 'bark',
+      pushType: 'bark',
+      config: {'token': 'apns-token'},
+    );
+
+    expect(
+      findIosPushByToken([other, withheld, nonIos, local], 'apns-token'),
+      same(local),
+    );
+    expect(findIosPushByToken([other, withheld, nonIos], 'apns-token'), isNull);
+  });
+
   testWidgets("a type's settings the channel lacks are offered blank", (
     tester,
   ) async {

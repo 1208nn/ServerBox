@@ -193,6 +193,19 @@ MonitorPushEntry localIosPushEntry({
   );
 }
 
+/// The iOS channel already carrying [token], if any.
+MonitorPushEntry? findIosPushByToken(
+  Iterable<MonitorPushEntry> pushes,
+  String token,
+) {
+  for (final entry in pushes) {
+    if (entry.pushType == 'ios' && entry.config['token'] == token) {
+      return entry;
+    }
+  }
+  return null;
+}
+
 _FieldKind? _kindOf(Object? value) => switch (value) {
   num() => _FieldKind.number,
   bool() => _FieldKind.boolean,
@@ -556,6 +569,7 @@ final class _MonitorPushEditPageState
     extends ConsumerState<MonitorPushEditPage> {
   late final _nameCtrl = TextEditingController(text: widget.args.entry.name);
   late final _stateKey = _PushEditKey(widget.args.entry);
+  var _fillingLocalToken = false;
 
   _PushEditNotifier get _notifier =>
       ref.read(_pushEditProvider(_stateKey).notifier);
@@ -636,9 +650,15 @@ extension on _MonitorPushEditPageState {
           ),
         if (isIOS && s.type == 'ios')
           Btn.icon(
-            icon: const Icon(Icons.phone_iphone, size: 18),
+            icon: _fillingLocalToken
+                ? const SizedLoading(
+                    18,
+                    padding: 0,
+                    builder: SizedLoading.circularBuilder,
+                  )
+                : const Icon(Icons.phone_iphone, size: 18),
             text: l10n.pushFillThisDeviceToken,
-            onTap: _fillLocalToken,
+            onTap: _fillingLocalToken ? null : _fillLocalToken,
           ),
         if (headers != null)
           Column(
@@ -698,14 +718,25 @@ extension on _MonitorPushEditPageState {
   }
 
   Future<void> _fillLocalToken() async {
-    final request = widget.args.requestPushToken ?? requestApnsPushToken;
-    final token = await request();
-    if (!mounted) return;
-    if (token == null || token.isEmpty) {
-      Toast.error(l10n.pushTokenUnavailable);
-      return;
+    if (_fillingLocalToken) return;
+    setState(() => _fillingLocalToken = true);
+    try {
+      final request = widget.args.requestPushToken ?? requestApnsPushToken;
+      final token = await request();
+      if (!mounted) return;
+      if (token == null || token.isEmpty) {
+        Toast.error(l10n.pushTokenUnavailable);
+        return;
+      }
+      if (ref.read(_pushEditProvider(_stateKey)).type != 'ios') return;
+      _notifier.setFieldText('token', token);
+    } catch (e) {
+      if (mounted) {
+        Toast.error(l10n.pushTokenUnavailable, body: '$e');
+      }
+    } finally {
+      if (mounted) setState(() => _fillingLocalToken = false);
     }
-    _notifier.setFieldText('token', token);
   }
 
   /// A switch rather than a text box, so the only two values a TOML boolean
