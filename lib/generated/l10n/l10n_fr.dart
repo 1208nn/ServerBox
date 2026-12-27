@@ -2040,6 +2040,30 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pushJsonInvalid => 'n’est pas un JSON valide';
 
   @override
+  String get pushAddThisDevice => 'Ajouter cet appareil';
+
+  @override
+  String get pushFillThisDeviceToken => 'Utiliser le jeton de cet appareil';
+
+  @override
+  String get pushTokenUnavailable =>
+      'Impossible de lire le jeton APNs de cet appareil';
+
+  @override
+  String get pushPermissionDenied =>
+      'Les notifications de ServerBox sont désactivées. Activez-les dans Réglages système pour lire le jeton APNs de cet appareil.';
+
+  @override
+  String pushHiddenTokenConfirm(String names) {
+    return 'Ces canaux iOS ont déjà un jeton configuré, mais le serveur masque sa valeur, l\'application ne peut donc pas savoir s\'ils utilisent le jeton de cet appareil :\n$names\n\nAjouter quand même un autre canal ?';
+  }
+
+  @override
+  String pushDeviceAlreadyAdded(String name) {
+    return 'Cet appareil est déjà ajouté ($name)';
+  }
+
+  @override
   String get dataRetention => 'Conservation des données';
 
   @override

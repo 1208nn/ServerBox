@@ -2026,6 +2026,30 @@ class AppLocalizationsUk extends AppLocalizations {
   String get pushJsonInvalid => 'не є припустимим JSON';
 
   @override
+  String get pushAddThisDevice => 'Додати цей пристрій';
+
+  @override
+  String get pushFillThisDeviceToken => 'Використати токен цього пристрою';
+
+  @override
+  String get pushTokenUnavailable =>
+      'Не вдалося отримати APNs-токен цього пристрою';
+
+  @override
+  String get pushPermissionDenied =>
+      'Сповіщення ServerBox вимкнено. Увімкніть їх у системних налаштуваннях, щоб отримати APNs Token цього пристрою.';
+
+  @override
+  String pushHiddenTokenConfirm(String names) {
+    return 'Для наступних iOS-каналів задано Token, але сервер приховує його значення, тому неможливо визначити, чи належить він цьому пристрою:\n$names\n\nУсе одно додати ще один канал?';
+  }
+
+  @override
+  String pushDeviceAlreadyAdded(String name) {
+    return 'Цей пристрій уже додано ($name)';
+  }
+
+  @override
   String get dataRetention => 'Зберігання даних';
 
   @override

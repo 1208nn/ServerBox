@@ -2017,6 +2017,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pushJsonInvalid => 'is not valid JSON';
 
   @override
+  String get pushAddThisDevice => 'Add this device';
+
+  @override
+  String get pushFillThisDeviceToken => 'Use this device\'s token';
+
+  @override
+  String get pushTokenUnavailable => 'Could not read this device\'s APNs token';
+
+  @override
+  String get pushPermissionDenied =>
+      'Notifications are off for ServerBox. Enable them in System Settings to read this device\'s APNs token.';
+
+  @override
+  String pushHiddenTokenConfirm(String names) {
+    return 'These iOS channels already have a token set, but the server hides its value, so this app cannot tell whether they use this device\'s token:\n$names\n\nAdd another channel anyway?';
+  }
+
+  @override
+  String pushDeviceAlreadyAdded(String name) {
+    return 'This device is already added ($name)';
+  }
+
+  @override
   String get dataRetention => 'Data retention';
 
   @override

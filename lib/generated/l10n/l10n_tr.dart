@@ -2011,6 +2011,29 @@ class AppLocalizationsTr extends AppLocalizations {
   String get pushJsonInvalid => 'geçerli bir JSON değil';
 
   @override
+  String get pushAddThisDevice => 'Bu cihazı ekle';
+
+  @override
+  String get pushFillThisDeviceToken => 'Bu cihazın jetonunu kullan';
+
+  @override
+  String get pushTokenUnavailable => 'Bu cihazın APNs jetonu okunamadı';
+
+  @override
+  String get pushPermissionDenied =>
+      'ServerBox bildirimleri kapalı. Bu cihazın APNs Token değerini okumak için Sistem Ayarları\'ndan bildirimlere izin verin.';
+
+  @override
+  String pushHiddenTokenConfirm(String names) {
+    return 'Bu iOS kanallarında zaten bir Token ayarlı, ancak sunucu değerini gizlediği için bu uygulama bu cihazın Token değerini kullanıp kullanmadıklarını bilemez:\n$names\n\nYine de başka bir kanal eklensin mi?';
+  }
+
+  @override
+  String pushDeviceAlreadyAdded(String name) {
+    return 'Bu cihaz zaten eklendi ($name)';
+  }
+
+  @override
   String get dataRetention => 'Veri saklama';
 
   @override

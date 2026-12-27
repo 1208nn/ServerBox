@@ -1922,6 +1922,29 @@ class AppLocalizationsJa extends AppLocalizations {
   String get pushJsonInvalid => '有効な JSON ではありません';
 
   @override
+  String get pushAddThisDevice => 'このデバイスを追加';
+
+  @override
+  String get pushFillThisDeviceToken => 'このデバイスのトークンを使用';
+
+  @override
+  String get pushTokenUnavailable => 'このデバイスの APNs トークンを取得できませんでした';
+
+  @override
+  String get pushPermissionDenied =>
+      'ServerBox の通知が無効になっています。システム設定で通知を許可してから、このデバイスの APNs Token を取得してください。';
+
+  @override
+  String pushHiddenTokenConfirm(String names) {
+    return '次の iOS チャンネルには Token が設定されていますが、サーバーが値を隠しているため、このデバイスの Token かどうかを確認できません：\n$names\n\nそれでも新しいチャンネルを追加しますか？';
+  }
+
+  @override
+  String pushDeviceAlreadyAdded(String name) {
+    return 'このデバイスは既に追加されています（$name）';
+  }
+
+  @override
   String get dataRetention => 'データ保持';
 
   @override

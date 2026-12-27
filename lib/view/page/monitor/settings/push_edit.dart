@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
+import 'package:server_box/view/page/monitor/settings/push_local.dart';
 
 /// Runs a single request against a server's pooled route [MonitorHttpClient].
 typedef MonitorClientRunner =
@@ -23,10 +24,15 @@ final class MonitorPushEditArgs {
   /// changes or network switches.
   final MonitorClientRunner run;
 
+  /// Fetches this device's APNs token when filling the iOS token field.
+  /// Defaults to the platform APNs flow through [LocalPushTokenButton].
+  final LocalPushTokenRequest? requestPushToken;
+
   const MonitorPushEditArgs({
     required this.entry,
     required this.pushTypes,
     required this.run,
+    this.requestPushToken,
   });
 }
 
@@ -173,6 +179,45 @@ const _templates = <String, _Template>{
     },
   ),
 };
+
+/// A new iOS channel for this device, with [token] filled into the template.
+MonitorPushEntry localIosPushEntry({
+  required String token,
+  required String name,
+}) {
+  final template = _templates['ios']!.values;
+  return MonitorPushEntry(
+    name: name,
+    pushType: 'ios',
+    config: {...template, 'token': token},
+  );
+}
+
+/// The iOS channel already carrying [token], if any.
+MonitorPushEntry? findIosPushByToken(
+  Iterable<MonitorPushEntry> pushes,
+  String token,
+) {
+  for (final entry in pushes) {
+    if (entry.pushType == 'ios' && entry.config['token'] == token) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+/// iOS channels whose token is set on the agent but hidden from this app.
+///
+/// A withheld token arrives as `null`, so it cannot be compared with the token
+/// read from this device; callers must ask before adding a channel beside one.
+Iterable<MonitorPushEntry> findWithheldIosPushes(
+  Iterable<MonitorPushEntry> pushes,
+) => pushes.where(
+  (entry) =>
+      entry.pushType == 'ios' &&
+      entry.config.containsKey('token') &&
+      entry.config['token'] == null,
+);
 
 _FieldKind? _kindOf(Object? value) => switch (value) {
   num() => _FieldKind.number,
@@ -376,6 +421,17 @@ final class _PushEditNotifier extends Notifier<_PushEditState> {
     ];
     _fields = next;
     state = state.copyWith(fields: next);
+  }
+
+  void setFieldText(String key, String value) {
+    for (final field in state.fields) {
+      if (field.key == key && field.ctrl != null) {
+        field.ctrl!.value = TextEditingValue(
+          text: value,
+          selection: TextSelection.collapsed(offset: value.length),
+        );
+      }
+    }
   }
 
   void addHeader() {
@@ -599,6 +655,8 @@ extension on _MonitorPushEditPageState {
     // renders to nothing still takes the grid's spacing on both sides, which
     // is a gap belonging to no card.
     final headers = s.headers;
+    final showLocalToken =
+        (isIOS || widget.args.requestPushToken != null) && s.type == 'ios';
     return PageColumns(
       children: [
         Column(
@@ -613,10 +671,10 @@ extension on _MonitorPushEditPageState {
             _buildType(s),
           ],
         ),
-        if (s.fields.isNotEmpty)
+        if (s.fields.isNotEmpty || showLocalToken)
           Column(
             mainAxisSize: MainAxisSize.min,
-            children: s.fields.map(_buildField).toList(),
+            children: _buildFields(s.fields, showLocalToken: showLocalToken),
           ),
         if (headers != null)
           Column(
@@ -631,6 +689,36 @@ extension on _MonitorPushEditPageState {
         _buildTest(s),
       ],
     );
+  }
+
+  List<Widget> _buildFields(
+    List<_Field> fields, {
+    required bool showLocalToken,
+  }) {
+    final localBtn = showLocalToken
+        ? Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: LocalPushTokenButton.compact(
+              icon: Icons.phone_iphone,
+              text: l10n.pushFillThisDeviceToken,
+              requestPushToken: widget.args.requestPushToken,
+              onToken: _fillLocalToken,
+            ),
+          )
+        : null;
+    final children = <Widget>[];
+    var placedLocalBtn = false;
+    for (final field in fields) {
+      children.add(_buildField(field));
+      if (localBtn != null && !placedLocalBtn && field.key == 'token') {
+        children.add(localBtn);
+        placedLocalBtn = true;
+      }
+    }
+    if (localBtn != null && !placedLocalBtn) {
+      children.add(localBtn);
+    }
+    return children;
   }
 
   Widget _buildType(_PushEditState s) {
@@ -658,6 +746,16 @@ extension on _MonitorPushEditPageState {
 
   Widget _buildField(_Field field) {
     if (field.kind == _FieldKind.boolean) return _buildBool(field);
+    final suffix = field.withheld
+        ? field.ctrl!.listenVal(
+            (value) => value.text.isEmpty
+                ? Tooltip(
+                    message: l10n.pushSecretSet,
+                    child: const Icon(Icons.lock_outline, size: 17),
+                  )
+                : UIs.placeholder,
+          )
+        : null;
     return Input(
       controller: field.ctrl,
       label: field.key,
@@ -668,13 +766,13 @@ extension on _MonitorPushEditPageState {
           ? TextInputType.number
           : TextInputType.text,
       suggestion: false,
-      suffix: field.withheld
-          ? Tooltip(
-              message: l10n.pushSecretSet,
-              child: const Icon(Icons.lock_outline, size: 17),
-            )
-          : null,
+      suffix: suffix,
     );
+  }
+
+  void _fillLocalToken(String token) {
+    if (ref.read(_pushEditProvider(_stateKey)).type != 'ios') return;
+    _notifier.setFieldText('token', token);
   }
 
   /// A switch rather than a text box, so the only two values a TOML boolean
