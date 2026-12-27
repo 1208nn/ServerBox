@@ -46,6 +46,13 @@ FileIssue classifyFileError(Object? error) => switch (error) {
     SftpStatusCode.failure => FileIssue.denied,
     _ => FileIssue.unknown,
   },
+  // Typed SSH transport/protocol errors never carry shell file-operation text;
+  // do not let remote disconnect/handshake descriptions fall through to
+  // `_classifyText` where "permission denied" could trigger sudo escalation.
+  SSHKeepAliveError() => FileIssue.timeout,
+  SSHAuthAbortError(:final reason?) => classifyFileError(reason),
+  SSHSocketError(:final error) => classifyFileError(error),
+  SSHError() => FileIssue.unknown,
   // 403 is a monitor agent refusing a path outside the roots it serves.
   MonitorHttpErr(type: MonitorHttpErrType.forbidden) => FileIssue.denied,
   MonitorHttpErr(type: MonitorHttpErrType.notFound) => FileIssue.notFound,

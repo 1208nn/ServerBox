@@ -108,6 +108,50 @@ void main() {
     );
     expect(
       ConnectionResult.fromError(
+        SSHDisconnectError(
+          reasonCode: SSHDisconnectReason.noMoreAuthMethodsAvailable.code,
+          description: 'No more auth methods',
+          message:
+              'Disconnected by peer (No more auth methods available, code 14)',
+        ),
+      ),
+      ConnectionResult.authFailed,
+    );
+    expect(
+      ConnectionResult.fromError(
+        SSHAuthAbortError(
+          'aborted',
+          SSHDisconnectError(
+            reasonCode: SSHDisconnectReason.illegalUserName.code,
+            description: 'Illegal user name',
+            message: 'Disconnected by peer (Illegal user name, code 15)',
+          ),
+        ),
+      ),
+      ConnectionResult.authFailed,
+    );
+    expect(
+      ConnectionResult.fromError(
+        SSHDisconnectError(
+          reasonCode: SSHDisconnectReason.connectionLost.code,
+          description: 'Connection lost',
+          message: 'Disconnected by peer (Connection lost, code 10)',
+        ),
+      ),
+      ConnectionResult.networkError,
+    );
+    expect(
+      ConnectionResult.fromError(
+        SSHDisconnectError(
+          reasonCode: SSHDisconnectReason.byApplication.code,
+          description: 'Idle timeout',
+          message: 'Disconnected by peer (By application, code 11): Idle timeout',
+        ),
+      ),
+      ConnectionResult.networkError,
+    );
+    expect(
+      ConnectionResult.fromError(
         DioException(
           requestOptions: RequestOptions(path: '/health'),
           type: DioExceptionType.badResponse,
