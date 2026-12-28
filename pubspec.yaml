@@ -1,7 +1,7 @@
 name: server_box
 description: server status & toolbox app.
 publish_to: "none"
-version: 1.0.2209+2209
+version: 1.0.2304+2304
 
 environment:
   sdk: ">=3.14.0"
