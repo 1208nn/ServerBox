@@ -2189,5 +2189,8 @@
   "routeFailedSetupTailscale": "Configura Tailscale",
   "routeFailedAddFallback": "Aggiungi rotta alternativa",
   "smoothChart": "Grafici smussati",
-  "smoothChartTip": "Disegna le linee della cronologia delle metriche con curve morbide anziché segmenti dritti"
+  "smoothChartTip": "Disegna le linee della cronologia delle metriche con curve morbide anziché segmenti dritti",
+  "pluginSudoAuthFailed": "Autenticazione sudo non riuscita o questo account non è autorizzato a usare sudo.",
+  "pluginSudoAuthFailedFor": "Autenticazione sudo non riuscita o l'account {user} non è autorizzato a usare sudo.",
+  "pluginSudoUnavailable": "sudo non è disponibile su questo host."
 }

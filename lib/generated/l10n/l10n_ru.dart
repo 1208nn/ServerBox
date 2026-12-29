@@ -7897,4 +7897,16 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get smoothChartTip =>
       'Рисовать линии истории метрик плавными кривыми вместо прямых отрезков';
+
+  @override
+  String get pluginSudoAuthFailed =>
+      'Ошибка аутентификации sudo или у этой учётной записи нет прав sudo.';
+
+  @override
+  String pluginSudoAuthFailedFor(String user) {
+    return 'Ошибка аутентификации sudo или у учётной записи $user нет прав sudo.';
+  }
+
+  @override
+  String get pluginSudoUnavailable => 'sudo недоступен на этом хосте.';
 }

@@ -7785,4 +7785,17 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get smoothChartTip =>
       'Metrik geçmişi çizgilerini düz parçalar yerine yumuşak eğrilerle çiz';
+
+  @override
+  String get pluginSudoAuthFailed =>
+      'sudo kimlik doğrulaması başarısız oldu veya bu hesabın sudo yetkisi yok.';
+
+  @override
+  String pluginSudoAuthFailedFor(String user) {
+    return 'sudo kimlik doğrulaması başarısız oldu veya $user hesabının sudo yetkisi yok.';
+  }
+
+  @override
+  String get pluginSudoUnavailable =>
+      'Bu ana bilgisayarda sudo kullanılamıyor.';
 }

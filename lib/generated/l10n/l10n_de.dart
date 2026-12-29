@@ -7931,4 +7931,17 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get smoothChartTip =>
       'Verlaufslinien von Metriken mit weichen Kurven statt gerader Segmente zeichnen';
+
+  @override
+  String get pluginSudoAuthFailed =>
+      'Die sudo-Authentifizierung ist fehlgeschlagen oder dieses Konto darf sudo nicht ausführen.';
+
+  @override
+  String pluginSudoAuthFailedFor(String user) {
+    return 'Die sudo-Authentifizierung ist fehlgeschlagen oder das Konto $user darf sudo nicht ausführen.';
+  }
+
+  @override
+  String get pluginSudoUnavailable =>
+      'sudo ist auf diesem Host nicht verfügbar.';
 }

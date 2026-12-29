@@ -7944,4 +7944,17 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get smoothChartTip =>
       'Tracer les lignes d’historique des métriques avec des courbes lissées plutôt que des segments droits';
+
+  @override
+  String get pluginSudoAuthFailed =>
+      'Échec de l\'authentification sudo ou ce compte n\'est pas autorisé à utiliser sudo.';
+
+  @override
+  String pluginSudoAuthFailedFor(String user) {
+    return 'Échec de l\'authentification sudo ou le compte $user n\'est pas autorisé à utiliser sudo.';
+  }
+
+  @override
+  String get pluginSudoUnavailable =>
+      'sudo n\'est pas disponible sur cet hôte.';
 }

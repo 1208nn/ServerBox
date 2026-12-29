@@ -7918,4 +7918,16 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get smoothChartTip =>
       'Disegna le linee della cronologia delle metriche con curve morbide anziché segmenti dritti';
+
+  @override
+  String get pluginSudoAuthFailed =>
+      'Autenticazione sudo non riuscita o questo account non è autorizzato a usare sudo.';
+
+  @override
+  String pluginSudoAuthFailedFor(String user) {
+    return 'Autenticazione sudo non riuscita o l\'account $user non è autorizzato a usare sudo.';
+  }
+
+  @override
+  String get pluginSudoUnavailable => 'sudo non è disponibile su questo host.';
 }

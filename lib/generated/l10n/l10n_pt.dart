@@ -7903,4 +7903,16 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get smoothChartTip =>
       'Desenhar linhas do histórico de métricas com curvas suaves em vez de segmentos retos';
+
+  @override
+  String get pluginSudoAuthFailed =>
+      'Falha na autenticação sudo ou esta conta não tem permissão para executar sudo.';
+
+  @override
+  String pluginSudoAuthFailedFor(String user) {
+    return 'Falha na autenticação sudo ou a conta $user não tem permissão para executar sudo.';
+  }
+
+  @override
+  String get pluginSudoUnavailable => 'sudo não está disponível neste host.';
 }

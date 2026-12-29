@@ -7891,4 +7891,16 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get smoothChartTip =>
       'Малювати лінії історії метрик плавними кривими замість прямих відрізків';
+
+  @override
+  String get pluginSudoAuthFailed =>
+      'Помилка автентифікації sudo або цей обліковий запис не має прав sudo.';
+
+  @override
+  String pluginSudoAuthFailedFor(String user) {
+    return 'Помилка автентифікації sudo або обліковий запис $user не має прав sudo.';
+  }
+
+  @override
+  String get pluginSudoUnavailable => 'sudo недоступний на цьому хості.';
 }

@@ -2189,5 +2189,8 @@
   "routeFailedSetupTailscale": "Tailscale qur",
   "routeFailedAddFallback": "Ehtiyat marşrut əlavə et",
   "smoothChart": "Hamar qrafiklər",
-  "smoothChartTip": "Metrika tarixçəsi xətlərini düz parçalar əvəzinə hamar əyrilərlə çək"
+  "smoothChartTip": "Metrika tarixçəsi xətlərini düz parçalar əvəzinə hamar əyrilərlə çək",
+  "pluginSudoAuthFailed": "sudo autentifikasiyası uğursuz oldu və ya bu hesabın sudo icazəsi yoxdur.",
+  "pluginSudoAuthFailedFor": "sudo autentifikasiyası uğursuz oldu və ya {user} hesabının sudo icazəsi yoxdur.",
+  "pluginSudoUnavailable": "Bu hostda sudo əlçatan deyil."
 }

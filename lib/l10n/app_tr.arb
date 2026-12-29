@@ -2189,5 +2189,8 @@
   "routeFailedSetupTailscale": "Tailscale yapılandır",
   "routeFailedAddFallback": "Yedek rota ekle",
   "smoothChart": "Yumuşak grafikler",
-  "smoothChartTip": "Metrik geçmişi çizgilerini düz parçalar yerine yumuşak eğrilerle çiz"
+  "smoothChartTip": "Metrik geçmişi çizgilerini düz parçalar yerine yumuşak eğrilerle çiz",
+  "pluginSudoAuthFailed": "sudo kimlik doğrulaması başarısız oldu veya bu hesabın sudo yetkisi yok.",
+  "pluginSudoAuthFailedFor": "sudo kimlik doğrulaması başarısız oldu veya {user} hesabının sudo yetkisi yok.",
+  "pluginSudoUnavailable": "Bu ana bilgisayarda sudo kullanılamıyor."
 }

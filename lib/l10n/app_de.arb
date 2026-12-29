@@ -2189,5 +2189,8 @@
   "routeFailedSetupTailscale": "Tailscale einrichten",
   "routeFailedAddFallback": "Ausweichroute hinzufügen",
   "smoothChart": "Geglättete Diagramme",
-  "smoothChartTip": "Verlaufslinien von Metriken mit weichen Kurven statt gerader Segmente zeichnen"
+  "smoothChartTip": "Verlaufslinien von Metriken mit weichen Kurven statt gerader Segmente zeichnen",
+  "pluginSudoAuthFailed": "Die sudo-Authentifizierung ist fehlgeschlagen oder dieses Konto darf sudo nicht ausführen.",
+  "pluginSudoAuthFailedFor": "Die sudo-Authentifizierung ist fehlgeschlagen oder das Konto {user} darf sudo nicht ausführen.",
+  "pluginSudoUnavailable": "sudo ist auf diesem Host nicht verfügbar."
 }
