@@ -2187,5 +2187,7 @@
   "routeSwitchAdvancedTitle": "詳細モードに切り替えました",
   "routeFailedSetupHop": "プロキシ / 踏み台を設定",
   "routeFailedSetupTailscale": "Tailscale を設定",
-  "routeFailedAddFallback": "予備ルートを追加"
+  "routeFailedAddFallback": "予備ルートを追加",
+  "smoothChart": "滑らかなグラフ",
+  "smoothChartTip": "メトリクス履歴の折れ線を直線ではなく滑らかな曲線で描画する"
 }

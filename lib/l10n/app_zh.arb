@@ -2187,5 +2187,7 @@
   "routeSwitchAdvancedTitle": "已切换到高级模式",
   "routeFailedSetupHop": "配置代理 / 跳板",
   "routeFailedSetupTailscale": "配置 Tailscale",
-  "routeFailedAddFallback": "添加备用路由"
+  "routeFailedAddFallback": "添加备用路由",
+  "smoothChart": "平滑图表",
+  "smoothChartTip": "使用平滑曲线绘制指标历史折线，而非直线连接"
 }

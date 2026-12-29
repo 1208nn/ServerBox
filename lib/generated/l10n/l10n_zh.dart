@@ -7391,6 +7391,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get routeFailedAddFallback => '添加备用路由';
+
+  @override
+  String get smoothChart => '平滑图表';
+
+  @override
+  String get smoothChartTip => '使用平滑曲线绘制指标历史折线，而非直线连接';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -14785,4 +14791,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get routeFailedAddFallback => '新增備用路由';
+
+  @override
+  String get smoothChart => '平滑圖表';
+
+  @override
+  String get smoothChartTip => '使用平滑曲線繪製指標歷史折線，而非直線連接';
 }

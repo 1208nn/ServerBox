@@ -7937,4 +7937,11 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get routeFailedAddFallback => 'Ajouter une route de secours';
+
+  @override
+  String get smoothChart => 'Graphiques lissés';
+
+  @override
+  String get smoothChartTip =>
+      'Tracer les lignes d’historique des métriques avec des courbes lissées plutôt que des segments droits';
 }

@@ -7502,4 +7502,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get routeFailedAddFallback => '予備ルートを追加';
+
+  @override
+  String get smoothChart => '滑らかなグラフ';
+
+  @override
+  String get smoothChartTip => 'メトリクス履歴の折れ線を直線ではなく滑らかな曲線で描画する';
 }

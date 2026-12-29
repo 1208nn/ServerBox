@@ -7778,4 +7778,11 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get routeFailedAddFallback => 'Yedek rota ekle';
+
+  @override
+  String get smoothChart => 'Yumuşak grafikler';
+
+  @override
+  String get smoothChartTip =>
+      'Metrik geçmişi çizgilerini düz parçalar yerine yumuşak eğrilerle çiz';
 }

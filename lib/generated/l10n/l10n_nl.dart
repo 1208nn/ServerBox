@@ -7893,4 +7893,11 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get routeFailedAddFallback => 'Alternatieve route toevoegen';
+
+  @override
+  String get smoothChart => 'Vloeiende grafieken';
+
+  @override
+  String get smoothChartTip =>
+      'Teken historische metrieklijnen met vloeiende curven in plaats van rechte lijnstukken';
 }

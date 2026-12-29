@@ -7931,4 +7931,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get routeFailedAddFallback => 'Añadir ruta alternativa';
+
+  @override
+  String get smoothChart => 'Gráficos suavizados';
+
+  @override
+  String get smoothChartTip =>
+      'Dibujar las líneas del historial de métricas con curvas suaves en lugar de segmentos rectos';
 }

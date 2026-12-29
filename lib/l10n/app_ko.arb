@@ -2187,5 +2187,7 @@
   "routeSwitchAdvancedTitle": "고급 모드로 전환됨",
   "routeFailedSetupHop": "프록시 / 점프 구성",
   "routeFailedSetupTailscale": "Tailscale 구성",
-  "routeFailedAddFallback": "예비 경로 추가"
+  "routeFailedAddFallback": "예비 경로 추가",
+  "smoothChart": "부드러운 차트",
+  "smoothChartTip": "메트릭 기록 선을 직선 구간 대신 부드러운 곡선으로 그립니다"
 }

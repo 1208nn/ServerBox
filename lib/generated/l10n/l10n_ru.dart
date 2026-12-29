@@ -7890,4 +7890,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get routeFailedAddFallback => 'Добавить запасной маршрут';
+
+  @override
+  String get smoothChart => 'Плавные графики';
+
+  @override
+  String get smoothChartTip =>
+      'Рисовать линии истории метрик плавными кривыми вместо прямых отрезков';
 }

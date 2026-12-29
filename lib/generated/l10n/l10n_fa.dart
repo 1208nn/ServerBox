@@ -7848,4 +7848,11 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get routeFailedAddFallback => 'افزودن مسیر جایگزین';
+
+  @override
+  String get smoothChart => 'نمودارهای نرم';
+
+  @override
+  String get smoothChartTip =>
+      'رسم خطوط تاریخچه معیارها با منحنی‌های نرم به‌جای پاره‌خط‌های مستقیم';
 }

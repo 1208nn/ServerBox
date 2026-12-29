@@ -7884,4 +7884,11 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get routeFailedAddFallback => 'Додати резервний маршрут';
+
+  @override
+  String get smoothChart => 'Плавні графіки';
+
+  @override
+  String get smoothChartTip =>
+      'Малювати лінії історії метрик плавними кривими замість прямих відрізків';
 }

@@ -2187,5 +2187,7 @@
   "routeSwitchAdvancedTitle": "Passato alla modalità avanzata",
   "routeFailedSetupHop": "Configura proxy / jump",
   "routeFailedSetupTailscale": "Configura Tailscale",
-  "routeFailedAddFallback": "Aggiungi rotta alternativa"
+  "routeFailedAddFallback": "Aggiungi rotta alternativa",
+  "smoothChart": "Grafici smussati",
+  "smoothChartTip": "Disegna le linee della cronologia delle metriche con curve morbide anziché segmenti dritti"
 }

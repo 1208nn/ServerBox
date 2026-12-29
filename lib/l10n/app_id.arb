@@ -2187,5 +2187,7 @@
   "routeSwitchAdvancedTitle": "Beralih ke mode Lanjutan",
   "routeFailedSetupHop": "Atur proksi / jump",
   "routeFailedSetupTailscale": "Atur Tailscale",
-  "routeFailedAddFallback": "Tambah rute cadangan"
+  "routeFailedAddFallback": "Tambah rute cadangan",
+  "smoothChart": "Grafik halus",
+  "smoothChartTip": "Gambar garis riwayat metrik dengan kurva halus, bukan segmen garis lurus"
 }
