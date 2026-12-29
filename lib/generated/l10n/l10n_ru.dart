@@ -7975,4 +7975,22 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get pluginDepsTargetChanged =>
       'Конфигурация целевого сервера изменилась; повторно проверьте зависимости перед установкой.';
+
+  @override
+  String get drive => 'Диск';
+
+  @override
+  String get interface => 'Интерфейс';
+
+  @override
+  String get link => 'Связь';
+
+  @override
+  String get metric => 'Метрика';
+
+  @override
+  String get detail => 'Подробности';
+
+  @override
+  String get guest => 'Гость';
 }

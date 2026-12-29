@@ -8016,4 +8016,22 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get pluginDepsTargetChanged =>
       'Die Zielserver-Konfiguration hat sich geändert; bitte Abhängigkeiten vor der Installation erneut prüfen.';
+
+  @override
+  String get drive => 'Laufwerk';
+
+  @override
+  String get interface => 'Schnittstelle';
+
+  @override
+  String get link => 'Link';
+
+  @override
+  String get metric => 'Metrik';
+
+  @override
+  String get detail => 'Details';
+
+  @override
+  String get guest => 'Gast';
 }

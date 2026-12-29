@@ -7933,4 +7933,22 @@ class AppLocalizationsFa extends AppLocalizations {
   @override
   String get pluginDepsTargetChanged =>
       'پیکربندی سرور مقصد تغییر کرده است؛ پیش از نصب، وابستگی‌ها را دوباره بررسی کنید.';
+
+  @override
+  String get drive => 'درایو';
+
+  @override
+  String get interface => 'رابط';
+
+  @override
+  String get link => 'اتصال';
+
+  @override
+  String get metric => 'معیار';
+
+  @override
+  String get detail => 'جزئیات';
+
+  @override
+  String get guest => 'مهمان';
 }

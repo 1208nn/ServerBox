@@ -7923,4 +7923,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pluginDepsTargetChanged =>
       'Target server configuration changed; re-probe dependencies before installing.';
+
+  @override
+  String get drive => 'Drive';
+
+  @override
+  String get interface => 'Interface';
+
+  @override
+  String get link => 'Link';
+
+  @override
+  String get metric => 'Metric';
+
+  @override
+  String get detail => 'Detail';
+
+  @override
+  String get guest => 'Guest';
 }

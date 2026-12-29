@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1459,6 +1461,17 @@ class DetailMountRow extends StatelessWidget {
   }
 }
 
+/// Shared column geometry for [DetailNetTableHeader] and [DetailIfaceRow] so
+/// header labels and data cells stay aligned across all breakpoints.
+abstract final class _NetTableCols {
+  static const double linkBreakpoint = 360.0;
+  static const double gap = 6.0;
+  static const int ifaceFlex = 8;
+  static const int linkFlex = 6;
+  static const int speedFlex = 6;
+  static const int totalFlex = 6;
+}
+
 /// Tabular column header for the Network Interfaces card.
 class DetailNetTableHeader extends StatelessWidget {
   const DetailNetTableHeader({
@@ -1475,12 +1488,14 @@ class DetailNetTableHeader extends StatelessWidget {
     final headerStyle = TextStyle(
       fontSize: 10,
       fontWeight: FontWeight.w600,
-      letterSpacing: 0.5,
+      letterSpacing: 0.2,
       color: scheme.outline,
     );
     return LayoutBuilder(
       builder: (_, cons) {
-        final linkVisible = showLink && cons.maxWidth >= 360 * scale.clamp(1.0, 1.5);
+        final linkVisible =
+            showLink &&
+            cons.maxWidth >= _NetTableCols.linkBreakpoint * scale.clamp(1.0, 1.5);
         return Container(
           margin: const EdgeInsets.symmetric(horizontal: 16),
           padding: const EdgeInsets.only(bottom: 6),
@@ -1495,45 +1510,45 @@ class DetailNetTableHeader extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                flex: 7,
+                flex: _NetTableCols.ifaceFlex,
                 child: Text(
-                  'INTERFACE',
-                  maxLines: 1,
+                  l10n.interface,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: headerStyle,
                 ),
               ),
               if (linkVisible) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: _NetTableCols.gap),
                 Expanded(
-                  flex: 5,
+                  flex: _NetTableCols.linkFlex,
                   child: Text(
-                    'LINK',
-                    maxLines: 1,
+                    l10n.link,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: headerStyle,
                   ),
                 ),
               ],
-              const SizedBox(width: 8),
+              const SizedBox(width: _NetTableCols.gap),
               Expanded(
-                flex: 6,
+                flex: _NetTableCols.speedFlex,
                 child: Text(
                   'RX / TX',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.end,
                   style: headerStyle,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: _NetTableCols.gap),
               Expanded(
-                flex: 6,
+                flex: _NetTableCols.totalFlex,
                 child: Text(
-                  'TOTAL',
-                  maxLines: 1,
+                  libL10n.total,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.end,
                   style: headerStyle,
                 ),
               ),
@@ -1556,6 +1571,7 @@ class DetailIfaceRow extends StatelessWidget {
     required this.sizeOut,
     this.subtitle,
     this.linkType,
+    this.showLink = true,
     this.showDivider = false,
   });
 
@@ -1566,6 +1582,7 @@ class DetailIfaceRow extends StatelessWidget {
   final String sizeOut;
   final String? subtitle;
   final String? linkType;
+  final bool showLink;
   final bool showDivider;
 
   @override
@@ -1579,6 +1596,7 @@ class DetailIfaceRow extends StatelessWidget {
         sizeOut,
         subtitle,
         linkType,
+        showLink,
         showDivider,
       ],
       builder: (context) {
@@ -1588,7 +1606,9 @@ class DetailIfaceRow extends StatelessWidget {
         return LayoutBuilder(
           builder: (_, cons) {
             final linkVisible =
-                linkType != null && cons.maxWidth >= 360 * scale.clamp(1.0, 1.5);
+                showLink &&
+                cons.maxWidth >=
+                    _NetTableCols.linkBreakpoint * scale.clamp(1.0, 1.5);
             return Container(
               margin: const EdgeInsets.symmetric(horizontal: 16),
               padding: const EdgeInsets.symmetric(vertical: 5.5),
@@ -1603,7 +1623,7 @@ class DetailIfaceRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
-                    flex: 7,
+                    flex: _NetTableCols.ifaceFlex,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
@@ -1633,39 +1653,43 @@ class DetailIfaceRow extends StatelessWidget {
                     ),
                   ),
                   if (linkVisible) ...[
-                    const SizedBox(width: 8),
+                    const SizedBox(width: _NetTableCols.gap),
                     Expanded(
-                      flex: 5,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.onSurface.withValues(alpha: 0.055),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: Text(
-                            linkType!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              height: 1.2,
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onSurfaceVariant,
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                        ),
-                      ),
+                      flex: _NetTableCols.linkFlex,
+                      child: linkType != null
+                          ? Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.onSurface.withValues(
+                                    alpha: 0.055,
+                                  ),
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                                child: Text(
+                                  linkType!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    height: 1.2,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.onSurfaceVariant,
+                                    fontFeatures: kTabularFigures,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
                     ),
                   ],
-                  const SizedBox(width: 8),
+                  const SizedBox(width: _NetTableCols.gap),
                   Expanded(
-                    flex: 6,
+                    flex: _NetTableCols.speedFlex,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       mainAxisSize: MainAxisSize.min,
@@ -1674,6 +1698,7 @@ class DetailIfaceRow extends StatelessWidget {
                           '↓ $speedIn',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
                           style: UIs.text11Grey.copyWith(
                             fontSize: 11.5,
                             height: 1.25,
@@ -1685,6 +1710,7 @@ class DetailIfaceRow extends StatelessWidget {
                           '↑ $speedOut',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
                           style: UIs.text11Grey.copyWith(
                             fontSize: 11.5,
                             height: 1.25,
@@ -1695,9 +1721,9 @@ class DetailIfaceRow extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: _NetTableCols.gap),
                   Expanded(
-                    flex: 6,
+                    flex: _NetTableCols.totalFlex,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       mainAxisSize: MainAxisSize.min,
@@ -1706,6 +1732,7 @@ class DetailIfaceRow extends StatelessWidget {
                           '↓ $sizeIn',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
                           style: UIs.text11Grey.copyWith(
                             height: 1.25,
                             fontFeatures: kTabularFigures,
@@ -1715,6 +1742,7 @@ class DetailIfaceRow extends StatelessWidget {
                           '↑ $sizeOut',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
                           style: UIs.text11Grey.copyWith(
                             height: 1.25,
                             fontFeatures: kTabularFigures,
@@ -2058,16 +2086,45 @@ class DetailTopProcsTable extends StatelessWidget {
 
     final scheme = Theme.of(context).colorScheme;
     final hairline = scheme.outlineVariant.withValues(alpha: 0.22);
-    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-    final pidWidth = (56.0 * scale).clamp(52.0, 92.0);
-    final cpuWidth = (46.0 * scale).clamp(42.0, 78.0);
-    final memWidth = (42.0 * scale).clamp(38.0, 72.0);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final scale = textScaler.scale(12) / 12;
     final headStyle = TextStyle(
       fontSize: 10,
       fontWeight: FontWeight.w600,
-      letterSpacing: 0.5,
+      letterSpacing: 0.2,
       color: scheme.outline,
     );
+    final effectiveHeadStyle = DefaultTextStyle.of(
+      context,
+    ).style.merge(headStyle);
+    final textDirection = Directionality.of(context);
+    final locale = Localizations.maybeLocaleOf(context);
+    double headerWidth(String text) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: effectiveHeadStyle),
+        textDirection: textDirection,
+        textScaler: textScaler,
+        locale: locale,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    // The header is localized, so size each numeric column to hold its own
+    // label as well as the values below it. `MEM` used to be a fixed-width
+    // abbreviation; `Memory` / `Speicher` / `Geheugen` are wider.
+    final baseMemWidth = (42.0 * scale).clamp(38.0, 72.0);
+    final desiredPidWidth = math
+        .max(56.0 * scale, headerWidth('PID') + 6)
+        .clamp(52.0, 92.0);
+    final desiredCpuWidth = math
+        .max(46.0 * scale, headerWidth('CPU') + 6)
+        .clamp(42.0, 78.0);
+    final desiredMemWidth = math
+        .max(baseMemWidth, headerWidth(libL10n.memory) + 6)
+        .clamp(38.0, 120.0);
 
     final titleStyle = standalone
         ? const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)
@@ -2097,7 +2154,7 @@ class DetailTopProcsTable extends StatelessWidget {
                   metaText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.end,
                   style: UIs.text11Grey.copyWith(
                     fontFeatures: kTabularFigures,
                   ),
@@ -2129,130 +2186,160 @@ class DetailTopProcsTable extends StatelessWidget {
       return content;
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (standalone || onOpen != null)
-          Padding(
-            padding: EdgeInsets.only(bottom: standalone ? 8 : 4),
-            child: buildHeaderRow(),
-          ),
-        Container(
-          padding: const EdgeInsets.only(bottom: 5),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: hairline, width: 0.7)),
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: pidWidth,
-                child: Text(
-                  'PID',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: headStyle,
-                ),
+    return LayoutBuilder(
+      builder: (_, cons) {
+        var pidWidth = desiredPidWidth;
+        var cpuWidth = desiredCpuWidth;
+        var memWidth = desiredMemWidth;
+        if (cons.maxWidth.isFinite) {
+          const totalGap = 18.0;
+          final minCmd = math.min(
+            math.max(72.0, cons.maxWidth * 0.30),
+            math.max(0.0, cons.maxWidth - totalGap),
+          );
+          final budget = math.max(0.0, cons.maxWidth - totalGap - minCmd);
+          if (pidWidth + cpuWidth + memWidth > budget) {
+            final spareForMem = budget - pidWidth - cpuWidth;
+            if (spareForMem >= baseMemWidth) {
+              memWidth = spareForMem;
+            } else {
+              memWidth = math.min(memWidth, baseMemWidth);
+              final reducedSum = pidWidth + cpuWidth + memWidth;
+              if (reducedSum > budget && reducedSum > 0) {
+                final ratio = budget / reducedSum;
+                pidWidth *= ratio;
+                cpuWidth *= ratio;
+                memWidth *= ratio;
+              }
+            }
+          }
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (standalone || onOpen != null)
+              Padding(
+                padding: EdgeInsets.only(bottom: standalone ? 8 : 4),
+                child: buildHeaderRow(),
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'COMMAND',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: headStyle,
-                ),
+            Container(
+              padding: const EdgeInsets.only(bottom: 5),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: hairline, width: 0.7)),
               ),
-              const SizedBox(width: 6),
-              SizedBox(
-                width: cpuWidth,
-                child: Text(
-                  'CPU',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: headStyle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              SizedBox(
-                width: memWidth,
-                child: Text(
-                  'MEM',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: headStyle,
-                ),
-              ),
-            ],
-          ),
-        ),
-        for (final p in rows)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: pidWidth,
-                  child: Text(
-                    '${p.pid}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: UIs.text11Grey.copyWith(
-                      fontFeatures: kTabularFigures,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: pidWidth,
+                    child: Text(
+                      'PID',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: headStyle,
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    p.command,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: scheme.onSurface.withValues(alpha: 0.88),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      libL10n.cmd,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: headStyle,
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                SizedBox(
-                  width: cpuWidth,
-                  child: Text(
-                    p.cpuPercent.isFinite
-                        ? '${p.cpuPercent >= 100 ? p.cpuPercent.toStringAsFixed(0) : p.cpuPercent.toStringAsFixed(1)}%'
-                        : '--',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: scheme.onSurface,
-                      fontFeatures: kTabularFigures,
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: cpuWidth,
+                    child: Text(
+                      'CPU',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: headStyle,
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                SizedBox(
-                  width: memWidth,
-                  child: Text(
-                    p.memPercent.isFinite
-                        ? '${p.memPercent.toStringAsFixed(1)}%'
-                        : '--',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: UIs.text11Grey.copyWith(
-                      fontFeatures: kTabularFigures,
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: memWidth,
+                    child: Text(
+                      libL10n.memory,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: headStyle,
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-      ],
+            for (final p in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: pidWidth,
+                      child: Text(
+                        '${p.pid}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: UIs.text11Grey.copyWith(
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        p.command,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: scheme.onSurface.withValues(alpha: 0.88),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: cpuWidth,
+                      child: Text(
+                        p.cpuPercent.isFinite
+                            ? '${p.cpuPercent >= 100 ? p.cpuPercent.toStringAsFixed(0) : p.cpuPercent.toStringAsFixed(1)}%'
+                            : '--',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: memWidth,
+                      child: Text(
+                        p.memPercent.isFinite
+                            ? '${p.memPercent.toStringAsFixed(1)}%'
+                            : '--',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: UIs.text11Grey.copyWith(
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -2285,7 +2372,7 @@ class DetailHeroResourceTable extends StatelessWidget {
     final headStyle = TextStyle(
       fontSize: 10,
       fontWeight: FontWeight.w600,
-      letterSpacing: 0.5,
+      letterSpacing: 0.2,
       color: scheme.outline,
     );
 
@@ -2302,8 +2389,8 @@ class DetailHeroResourceTable extends StatelessWidget {
               Expanded(
                 flex: 3,
                 child: Text(
-                  'METRIC',
-                  maxLines: 1,
+                  l10n.metric,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: headStyle,
                 ),
@@ -2312,8 +2399,8 @@ class DetailHeroResourceTable extends StatelessWidget {
               Expanded(
                 flex: 5,
                 child: Text(
-                  'DETAIL',
-                  maxLines: 1,
+                  l10n.detail,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: headStyle,
                 ),
@@ -2322,10 +2409,10 @@ class DetailHeroResourceTable extends StatelessWidget {
               Expanded(
                 flex: 3,
                 child: Text(
-                  'VALUE',
-                  maxLines: 1,
+                  libL10n.value,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.end,
                   style: headStyle,
                 ),
               ),
@@ -2377,7 +2464,7 @@ class DetailHeroResourceTable extends StatelessWidget {
                       m.value,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
+                      textAlign: TextAlign.end,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
@@ -2417,7 +2504,7 @@ class DetailBlockDevicesTable extends StatelessWidget {
     final headStyle = TextStyle(
       fontSize: 10,
       fontWeight: FontWeight.w600,
-      letterSpacing: 0.5,
+      letterSpacing: 0.2,
       color: scheme.outline,
     );
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
@@ -2442,8 +2529,8 @@ class DetailBlockDevicesTable extends StatelessWidget {
                     Expanded(
                       flex: 3,
                       child: Text(
-                        'DRIVE',
-                        maxLines: 1,
+                        l10n.drive,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: headStyle,
                       ),
@@ -2453,8 +2540,8 @@ class DetailBlockDevicesTable extends StatelessWidget {
                       Expanded(
                         flex: 5,
                         child: Text(
-                          'MODEL',
-                          maxLines: 1,
+                          l10n.virtHwModel,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: headStyle,
                         ),
@@ -2464,10 +2551,10 @@ class DetailBlockDevicesTable extends StatelessWidget {
                     Expanded(
                       flex: 3,
                       child: Text(
-                        'SIZE',
-                        maxLines: 1,
+                        libL10n.size,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
+                        textAlign: TextAlign.end,
                         style: headStyle,
                       ),
                     ),
@@ -2475,10 +2562,10 @@ class DetailBlockDevicesTable extends StatelessWidget {
                     Expanded(
                       flex: 3,
                       child: Text(
-                        'BUS',
-                        maxLines: 1,
+                        l10n.virtHwBus,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
+                        textAlign: TextAlign.end,
                         style: headStyle,
                       ),
                     ),
@@ -2529,7 +2616,7 @@ class DetailBlockDevicesTable extends StatelessWidget {
                             d.size > 0 ? d.size.bytes2Str : '--',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
+                            textAlign: TextAlign.end,
                             style: UIs.text11Grey.copyWith(
                               fontFeatures: kTabularFigures,
                             ),
@@ -2539,7 +2626,7 @@ class DetailBlockDevicesTable extends StatelessWidget {
                         Expanded(
                           flex: 3,
                           child: Align(
-                            alignment: Alignment.centerRight,
+                            alignment: AlignmentDirectional.centerEnd,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 6,
@@ -2602,7 +2689,7 @@ class DetailPveGuestsTable extends StatelessWidget {
     final headStyle = TextStyle(
       fontSize: 10,
       fontWeight: FontWeight.w600,
-      letterSpacing: 0.5,
+      letterSpacing: 0.2,
       color: scheme.outline,
     );
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
@@ -2653,8 +2740,8 @@ class DetailPveGuestsTable extends StatelessWidget {
                     Expanded(
                       flex: 4,
                       child: Text(
-                        'GUEST',
-                        maxLines: 1,
+                        l10n.guest,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: headStyle,
                       ),
@@ -2663,8 +2750,8 @@ class DetailPveGuestsTable extends StatelessWidget {
                     Expanded(
                       flex: 2,
                       child: Text(
-                        'TYPE',
-                        maxLines: 1,
+                        libL10n.type,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: headStyle,
                       ),
@@ -2676,7 +2763,7 @@ class DetailPveGuestsTable extends StatelessWidget {
                         'CPU',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
+                        textAlign: TextAlign.end,
                         style: headStyle,
                       ),
                     ),
@@ -2685,10 +2772,10 @@ class DetailPveGuestsTable extends StatelessWidget {
                       Expanded(
                         flex: 5,
                         child: Text(
-                          'MEMORY',
-                          maxLines: 1,
+                          libL10n.memory,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
+                          textAlign: TextAlign.end,
                           style: headStyle,
                         ),
                       ),
@@ -2697,10 +2784,10 @@ class DetailPveGuestsTable extends StatelessWidget {
                     Expanded(
                       flex: 3,
                       child: Text(
-                        'STATE',
-                        maxLines: 1,
+                        l10n.status,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
+                        textAlign: TextAlign.end,
                         style: headStyle,
                       ),
                     ),
@@ -2764,7 +2851,7 @@ class DetailPveGuestsTable extends StatelessWidget {
                                 : '--',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
+                            textAlign: TextAlign.end,
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
@@ -2781,7 +2868,7 @@ class DetailPveGuestsTable extends StatelessWidget {
                               memText(g, st),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.right,
+                              textAlign: TextAlign.end,
                               style: UIs.text11Grey.copyWith(
                                 fontFeatures: kTabularFigures,
                               ),
@@ -2792,7 +2879,7 @@ class DetailPveGuestsTable extends StatelessWidget {
                         Expanded(
                           flex: 3,
                           child: Align(
-                            alignment: Alignment.centerRight,
+                            alignment: AlignmentDirectional.centerEnd,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 7,

@@ -7864,4 +7864,22 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get pluginDepsTargetChanged =>
       'Hedef sunucu yapılandırması değişti; yüklemeden önce bağımlılıkları yeniden denetleyin.';
+
+  @override
+  String get drive => 'Sürücü';
+
+  @override
+  String get interface => 'Arayüz';
+
+  @override
+  String get link => 'Bağlantı';
+
+  @override
+  String get metric => 'Metrik';
+
+  @override
+  String get detail => 'Ayrıntı';
+
+  @override
+  String get guest => 'Konuk';
 }

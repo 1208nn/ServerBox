@@ -2210,5 +2210,11 @@
   "pluginDepsInstallFailedHint": "Depo erişilemiyor veya destek süresi dolmuş olabilir — terminalde incelemek için komutu kopyalayın.",
   "pluginDepsOpenTerminal": "Terminal",
   "pluginDepsAllInstalled": "Tüm bağımlılıklar kurulu",
-  "pluginDepsTargetChanged": "Hedef sunucu yapılandırması değişti; yüklemeden önce bağımlılıkları yeniden denetleyin."
+  "pluginDepsTargetChanged": "Hedef sunucu yapılandırması değişti; yüklemeden önce bağımlılıkları yeniden denetleyin.",
+  "drive": "Sürücü",
+  "interface": "Arayüz",
+  "link": "Bağlantı",
+  "metric": "Metrik",
+  "detail": "Ayrıntı",
+  "guest": "Konuk"
 }

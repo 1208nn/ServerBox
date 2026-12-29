@@ -2210,5 +2210,11 @@
   "pluginDepsInstallFailedHint": "Repository mogelijk onbereikbaar of EOL — kopieer het commando om in de terminal te controleren.",
   "pluginDepsOpenTerminal": "Terminal",
   "pluginDepsAllInstalled": "Alle afhankelijkheden geïnstalleerd",
-  "pluginDepsTargetChanged": "De configuratie van de doelserver is gewijzigd; controleer afhankelijkheden opnieuw voordat je installeert."
+  "pluginDepsTargetChanged": "De configuratie van de doelserver is gewijzigd; controleer afhankelijkheden opnieuw voordat je installeert.",
+  "drive": "Schijf",
+  "interface": "Interface",
+  "link": "Verbinding",
+  "metric": "Metriek",
+  "detail": "Details",
+  "guest": "Gast"
 }

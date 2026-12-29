@@ -7858,4 +7858,22 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get pluginDepsTargetChanged =>
       'Konfigurasi server tujuan telah berubah; periksa ulang dependensi sebelum menginstal.';
+
+  @override
+  String get drive => 'Disk';
+
+  @override
+  String get interface => 'Antarmuka';
+
+  @override
+  String get link => 'Koneksi';
+
+  @override
+  String get metric => 'Metrik';
+
+  @override
+  String get detail => 'Rincian';
+
+  @override
+  String get guest => 'Guest';
 }

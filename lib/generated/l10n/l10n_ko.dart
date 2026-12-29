@@ -7590,4 +7590,22 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get pluginDepsTargetChanged =>
       '대상 서버 구성이 변경되었습니다. 설치하기 전에 종속성을 다시 확인하세요.';
+
+  @override
+  String get drive => '드라이브';
+
+  @override
+  String get interface => '인터페이스';
+
+  @override
+  String get link => '링크';
+
+  @override
+  String get metric => '지표';
+
+  @override
+  String get detail => '세부 정보';
+
+  @override
+  String get guest => '게스트';
 }

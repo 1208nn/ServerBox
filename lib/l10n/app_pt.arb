@@ -2210,5 +2210,11 @@
   "pluginDepsInstallFailedHint": "O repositório pode estar inacessível ou EOL — copie o comando para resolver no terminal.",
   "pluginDepsOpenTerminal": "Terminal",
   "pluginDepsAllInstalled": "Todas as dependências instaladas",
-  "pluginDepsTargetChanged": "A configuração do servidor de destino mudou; verifique as dependências novamente antes de instalar."
+  "pluginDepsTargetChanged": "A configuração do servidor de destino mudou; verifique as dependências novamente antes de instalar.",
+  "drive": "Unidade",
+  "interface": "Interface",
+  "link": "Ligação",
+  "metric": "Métrica",
+  "detail": "Detalhe",
+  "guest": "Convidado"
 }
