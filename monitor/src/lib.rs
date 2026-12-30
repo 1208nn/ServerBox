@@ -15,4 +15,5 @@ pub mod lkc;
 pub mod monitoring;
 pub mod pty;
 pub mod stacks;
+pub mod tailscale_serve;
 pub mod utils;

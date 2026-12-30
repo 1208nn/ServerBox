@@ -130,6 +130,11 @@ pub struct ServerConfig {
     /// never read by the backend itself, purely a sync point for the panel.
     #[serde(default)]
     pub card_order: Vec<String>,
+    /// Serve this Monitor over HTTPS on this machine's Tailscale name through
+    /// `tailscale serve`: `Some(true)` ensures the handler, `Some(false)`
+    /// removes one pointing at this Monitor, `None` leaves Serve untouched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_serve: Option<bool>,
 }
 
 /// Operator ceiling on what MCP clients may do (`config.toml` `[mcp]`),
@@ -225,6 +230,7 @@ impl Default for ServerConfig {
             cors_allowed_origins: Vec::new(),
             trusted_proxies: Vec::new(),
             card_order: Vec::new(),
+            tailscale_serve: None,
         }
     }
 }
@@ -755,6 +761,7 @@ impl Config {
                 cors_allowed_origins: Vec::new(),
                 trusted_proxies: Vec::new(),
                 card_order: Vec::new(),
+                tailscale_serve: None,
             };
 
             let interval_seconds = if let Some(interval_str) = &self.legacy.interval {
@@ -1304,6 +1311,7 @@ mod tests {
                 cors_allowed_origins: Vec::new(),
                 trusted_proxies: Vec::new(),
                 card_order: Vec::new(),
+                tailscale_serve: None,
             }),
             ..Default::default()
         };

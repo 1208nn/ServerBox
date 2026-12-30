@@ -68,9 +68,10 @@ Keep these details in mind:
   `[server] trusted_proxies` forwarding `X-Forwarded-Proto: https` or
   `Forwarded: proto=https`. If the Monitor binds 127.0.0.1, or a same-host
   proxy terminates TLS over loopback, nothing more is needed; for a Docker
-  bridge or gateway proxy, add its IP/CIDR to `[server] trusted_proxies`. Only
-  consider `[remote_access] allow_insecure = true` if the Monitor is reached
-  directly over plaintext from another machine, and say so before you do.
+  bridge or gateway proxy, add its IP/CIDR to `[server] trusted_proxies`. On
+  Tailscale, prefer `tailscale_serve = true` under `[server]`. Only consider
+  `[remote_access] allow_insecure = true` if the Monitor is reached directly
+  over plaintext from another machine, and say so before you do.
 
 Restart the Monitor after changing config.toml. Then tell me what you changed.
 ```
@@ -219,6 +220,17 @@ HTTPS. Configure built-in TLS under `[server.tls]` or use a reverse proxy. A
 self-signed certificate is shown by the App on the first connection; once
 trusted, only that exact certificate is accepted, and a different one is shown
 again for review.
+
+On a Tailscale tailnet with MagicDNS and HTTPS enabled, set
+`tailscale_serve = true` under `[server]` instead. On startup the Monitor runs
+`tailscale serve` to proxy `https://<host>.<tailnet>.ts.net` to its loopback
+port with Tailscale's certificate, and removes that handler on the next start
+when the setting is `false`; leaving it unset does not touch Serve. The Monitor
+must listen on loopback or a wildcard address, and Tailscale's CLI must be on
+its `PATH` and allowed to configure Serve — use
+`sudo tailscale set --operator=<user>` for the Monitor's account or run the
+Monitor as root. Add the `https://<host>.<tailnet>.ts.net` URL in the App as an
+ordinary HTTPS Monitor.
 
 ### Upgrade
 
@@ -475,9 +487,10 @@ proxy listed in `[server] trusted_proxies` (env `SBM_TRUSTED_PROXIES`, e.g.
 network) sending `X-Forwarded-Proto: https` or `Forwarded: proto=https`.
 `X-Forwarded-Proto` and `Forwarded` from peers outside `trusted_proxies` are ignored.
 
-On a private network that already encrypts traffic, such as Tailscale, set
-`[remote_access] allow_insecure = true` and enable **Allow insecure HTTP** for
-this server in the App; both are required. Legacy per-endpoint
+On Tailscale, use Tailscale Serve (`tailscale_serve = true` under `[server]`)
+instead of plaintext. On another private network that already encrypts traffic,
+set `[remote_access] allow_insecure = true` and enable **Allow insecure HTTP**
+for this server in the App; both are required. Legacy per-endpoint
 `[remote_access.terminal] allow_insecure` and
 `[remote_access.fs] allow_insecure` keys are retired and warn at startup rather
 than silently enabling plaintext across every endpoint.

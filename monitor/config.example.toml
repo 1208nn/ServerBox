@@ -23,6 +23,14 @@ port = 3770
 # header is trusted to mark requests as secure, e.g. a Docker bridge proxy on the same
 # host or a trusted gateway. Env override: SBM_TRUSTED_PROXIES (comma-separated).
 # trusted_proxies = ["172.17.0.0/16"]
+# Serve this Monitor over HTTPS on this machine's Tailscale name through
+# `tailscale serve` (https://<host>.<tailnet>.ts.net). Tailscale terminates
+# TLS and proxies to 127.0.0.1:<port>; the Monitor must listen on loopback or
+# a wildcard address. Tailscale's CLI must be on PATH and allowed to configure
+# Serve (set an operator with `sudo tailscale set --operator=<user>`, or run
+# the Monitor as root). Unset leaves any Serve config alone; false removes the
+# handler that points to this Monitor.
+# tailscale_serve = true
 
 # Optional TLS configuration
 # [server.tls]
@@ -107,9 +115,10 @@ ssh_addr = "127.0.0.1:22"
 # Serve everything beyond reading the numbers — terminals, commands, files,
 # relays — to a caller on a plaintext link. Off, that needs TLS (above) or a
 # loopback peer: a reverse proxy on this same host terminating TLS counts.
-# Only for a private network with transport encryption outside HTTP, such as
-# Tailscale. The App must also enable Allow insecure HTTP for the individual
-# Monitor connection; both opt-ins are required.
+# Only for a private network with transport encryption outside HTTP (on
+# Tailscale, use tailscale_serve above instead). The App must also enable
+# Allow insecure HTTP for the individual Monitor connection; both opt-ins are
+# required.
 # allow_insecure = false
 
 # The terminal (the app's and the panel's): capacities.

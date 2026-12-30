@@ -69,6 +69,15 @@ message = "Alert: {{message}}"
         assert!(!remote.allow_insecure);
         assert!(remote.retired_allow_insecure_keys().is_empty());
         assert!(!remote.resolve(None).transport_ok(false));
+        assert!(config.get_server().tailscale_serve.is_none());
+    }
+
+    #[test]
+    fn tailscale_serve_distinguishes_off_from_unset() {
+        for (toml, want) in [("", None), ("tailscale_serve = false", Some(false)), ("tailscale_serve = true", Some(true))] {
+            let config: Config = toml::from_str(&format!("[server]\nhost = \"127.0.0.1\"\nport = 3770\n{toml}\n")).unwrap();
+            assert_eq!(config.get_server().tailscale_serve, want);
+        }
     }
 
     /// Every config written before remote access existed lacks the section

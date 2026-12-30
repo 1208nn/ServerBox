@@ -188,6 +188,7 @@ async fn handle_serve(matches: &clap::ArgMatches) -> anyhow::Result<()> {
     tokio::spawn(crate::monitoring::push::send_waiting(app_state.clone()));
     tokio::spawn(crate::apps::background::start(app_state.clone()));
     tokio::spawn(crate::api::update::watch(app_state.clone()));
+    tokio::spawn(crate::tailscale_serve::apply(app_state.clone()));
     // TODO: unconditional once LK Cloud ships (`Config::lkc`).
     if app_state.config.lkc {
         tokio::spawn(crate::lkc::watch(app_state.clone()));

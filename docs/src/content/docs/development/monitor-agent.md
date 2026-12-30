@@ -304,6 +304,8 @@ Everything beyond reading needs TLS, a loopback caller (including IPv4-mapped
 IPv6 `::ffff:127.0.0.0/104` on dual-stack listeners), or a peer matching
 `[server] trusted_proxies` forwarding `X-Forwarded-Proto: https` /
 `Forwarded: proto=https`, unless `[remote_access] allow_insecure = true`.
+On Tailscale, `[server] tailscale_serve = true` has Tailscale terminate HTTPS
+and proxy to loopback, which satisfies this without plaintext.
 Legacy per-endpoint `[remote_access.terminal] allow_insecure` and
 `[remote_access.fs] allow_insecure` keys are no longer accepted and warn at
 startup instead of silently widening plaintext access to every endpoint. A plaintext connection from

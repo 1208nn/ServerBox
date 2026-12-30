@@ -50,7 +50,7 @@ https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh
 请注意：
 
 - Monitor 不设按功能细分的权限开关，登录者拥有 Monitor 运行账户的全部系统权限。请勿为了开启某项功能而直接改用 root 运行；如果当前账户权限不足，请先告知具体缺少哪项权限。
-- 除读取监控指标外，所有操作均要求使用 TLS、由本机回环地址发起请求（同机反向代理转发到 127.0.0.1 / [::1]），或来自 `[server] trusted_proxies` 白名单且携带 `X-Forwarded-Proto: https` / `Forwarded: proto=https` 的反向代理。如果 Monitor 监听在 127.0.0.1，或由同机反向代理经回环地址终结 TLS，则无需额外配置；若反代在 Docker 网桥或独立网关，可将其 IP/CIDR 加入 `[server] trusted_proxies`。仅当跨机器直接通过明文 HTTP 访问时，才需考虑设置 `[remote_access] allow_insecure = true`，操作前请先向我说明风险。
+- 除读取监控指标外，所有操作均要求使用 TLS、由本机回环地址发起请求（同机反向代理转发到 127.0.0.1 / [::1]），或来自 `[server] trusted_proxies` 白名单且携带 `X-Forwarded-Proto: https` / `Forwarded: proto=https` 的反向代理。如果 Monitor 监听在 127.0.0.1，或由同机反向代理经回环地址终结 TLS，则无需额外配置；若反代在 Docker 网桥或独立网关，可将其 IP/CIDR 加入 `[server] trusted_proxies`。Tailscale 中请优先在 `[server]` 下设置 `tailscale_serve = true`。仅当跨机器直接通过明文 HTTP 访问时，才需考虑设置 `[remote_access] allow_insecure = true`，操作前请先向我说明风险。
 
 修改 config.toml 后请重启 Monitor，并告知所做的改动。
 ```
@@ -143,6 +143,8 @@ JWT secret、`database_url` 和 `[remote_access]`（是否允许明文、SSH 地
 通知渠道、告警规则、采集间隔、数据保留和允许来源需要重启 Monitor 后生效。扩展采集周期和两个闲置暂停设置会立即生效。App 会标明哪些配置需要重启。
 
 如果要让其他设备连接 Monitor，请启用 HTTPS：可配置内置 TLS（`[server.tls]`），也可使用反向代理。自签名证书会在 App 首次连接时显示；信任后只接受这一张证书，证书变化时会再次显示供核对。
+
+如果机器在已启用 MagicDNS 与 HTTPS 的 Tailscale tailnet 中，可在 `[server]` 下设置 `tailscale_serve = true`。Monitor 启动时会运行 `tailscale serve`，由 Tailscale 使用自己的证书将 `https://<主机名>.<tailnet>.ts.net` 反向代理到 Monitor 的本机回环端口；之后将该设置改回 `false` 并重启 Monitor 时，会移除指向它的代理配置；不设置该键时不会改动已有的 Serve 配置。Monitor 必须监听本机回环或通配地址，且运行账户的 `PATH` 中要有 `tailscale` 并能配置 Serve（可用 `sudo tailscale set --operator=<用户>` 授权，或直接以 root 运行 Monitor）。在 App 中把 `https://<主机名>.<tailnet>.ts.net` 作为普通 HTTPS Monitor 地址添加即可。
 
 ### 升级
 
@@ -274,7 +276,7 @@ Monitor 保存的外部凭据（BMC 与 Proxmox VE 密码、Agent 模式的模�
 
 除读取监控指标外，所有管理与交互功能均要求满足以下条件之一：Monitor 自身启用 HTTPS、由本机回环地址发起请求（同机反向代理转发到 `127.0.0.1` / `[::1]`），或反向代理来源 IP 命中 `[server] trusted_proxies`（环境变量 `SBM_TRUSTED_PROXIES`，例如反代或 Monitor 运行在 Docker 网桥时配置 `["172.17.0.0/16"]`）且携带 `X-Forwarded-Proto: https` 或 `Forwarded: proto=https`。未列入 `trusted_proxies` 的来源发送的 `X-Forwarded-Proto` 和 `Forwarded` 会被忽略。
 
-若在已加密的私有网络（如 Tailscale）中直接通过明文 HTTP 访问，需在配置文件中设置 `[remote_access] allow_insecure = true`，并在 App 中为该服务器开启**允许 HTTP**（两项均需开启）。旧版单端点 `[remote_access.terminal] allow_insecure` 和 `[remote_access.fs] allow_insecure` 已废弃，不会再自动开启全局明文放行，启动时会打印告警提示迁移。
+在 Tailscale 中请优先使用 Tailscale Serve（`[server]` 下 `tailscale_serve = true`），无需放开明文 HTTP。若在其他已加密的私有网络中直接通过明文 HTTP 访问，需在配置文件中设置 `[remote_access] allow_insecure = true`，并在 App 中为该服务器开启**允许 HTTP**（两项均需开启）。旧版单端点 `[remote_access.terminal] allow_insecure` 和 `[remote_access.fs] allow_insecure` 已废弃，不会再自动开启全局明文放行，启动时会打印告警提示迁移。
 
 路径校验、接口行为与错误码说明详见[Monitor API 与访问模型](/docs/zh/development/monitor-agent/)。
 
