@@ -6,6 +6,7 @@ import type {
   LkcSignIn,
   LkcState,
   AppSetting,
+  AppUsage,
   InstalledApp,
   OfferedApp,
   ContainerBackup,
@@ -1327,6 +1328,13 @@ export const api = {
         }),
       },
     ),
+  /// The keys of the metrics installed apps publish now.
+  pluginMetricKeys: async (): Promise<string[]> => {
+    const { samples } = await request<{ samples: { key: string }[] }>('/apps/metrics?prefix=plugin.', {})
+    return [...new Set(samples.map((s) => s.key))].sort()
+  },
+  /// What the app's backend used since the agent loaded it.
+  appUsage: (id: string) => request<AppUsage>(`/apps/${encodeURIComponent(id)}/usage`, {}),
   appSettings: (id: string) => request<{ settings: AppSetting[] }>(`/apps/${encodeURIComponent(id)}/settings`, {}),
   /// All of [values] or none: `422` names what is wrong with each. Null is a
   /// setting's default, and leaves a secret as it is.

@@ -178,12 +178,19 @@ async fn ask_once(
     let (blobs, sha) = (state.blobs.clone(), app.sha256.clone());
     let backend = match timeout_at(
         effective_deadline,
-        state.apps.backend(&app.sha256, move || blobs.read_blocking(&sha).ok().flatten()),
+        state.apps.backend_if_epoch(app_id, &app.sha256, epoch, move || blobs.read_blocking(&sha).ok().flatten()),
     )
     .await
     {
         Ok(Ok(b)) => b,
-        Ok(Err(e)) => return (Err(failed(e.to_string())), effective_deadline),
+        Ok(Err(e)) => {
+            let err = if state.apps.probe_app_epoch(app_id) != epoch {
+                InvokeError::Cancelled
+            } else {
+                failed(e.to_string())
+            };
+            return (Err(err), effective_deadline);
+        }
         Err(_) => return (Err(InvokeError::DeadlineExceeded), effective_deadline),
     };
     if state.apps.halted(app_id) {

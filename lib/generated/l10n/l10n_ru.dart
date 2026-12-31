@@ -1990,6 +1990,11 @@ class AppLocalizationsRu extends AppLocalizations {
       'Метрика: cpu / memory / swap / disk / network / temperature. Фильтр: cpu0 для одного ядра, used / free / avail для памяти, rx / tx для сети; для диска и температуры он игнорируется. Порог: оператор сравнения и значение, например >=80%, >=70c или >10m/s.';
 
   @override
+  String rulePluginTip(String metric, String series) {
+    return 'Фильтр: ключ метрики, которую публикует плагин, например $metric, или $series для одного её ряда. Порог: значение с единицей или без неё (>=20, <20%) либо состояние (=offline, !=online).';
+  }
+
+  @override
   String get pushChannels => 'Каналы уведомлений';
 
   @override
@@ -7327,6 +7332,40 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get pluginDiagHostCalls => 'Хост';
+
+  @override
+  String get pluginUsage => 'Использование ресурсов';
+
+  @override
+  String get pluginUsageCpu => 'Время ЦП';
+
+  @override
+  String get pluginUsageMemory => 'Пик памяти';
+
+  @override
+  String pluginUsageLongest(String time) {
+    return 'макс. $time';
+  }
+
+  @override
+  String pluginUsageEvery(String background, String focused) {
+    return 'каждые $background, на странице сервера — $focused';
+  }
+
+  @override
+  String pluginBatchServers(String count) {
+    return 'Серверов: $count';
+  }
+
+  @override
+  String pluginBatchDone(String done, String total) {
+    return 'Готово: $done из $total';
+  }
+
+  @override
+  String pluginBatchFailed(String count) {
+    return 'Ошибок: $count';
+  }
 
   @override
   String pluginDiagExitCode(int code) {

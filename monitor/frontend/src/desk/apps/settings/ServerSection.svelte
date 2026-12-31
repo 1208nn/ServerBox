@@ -68,6 +68,9 @@
   /// `undefined` where the agent is older than the setting: not shown, not sent.
   let diskCountsNetwork = $state<boolean | undefined>(undefined)
   let rules = $state<MonitoringRule[]>([])
+  /// What a rule over an installed app's metric may name; none from an agent
+  /// without them.
+  let pluginMetrics = $state<string[]>([])
   let corsOrigins = $state<string[]>([])
   let newOrigin = $state('')
   // Absent means no cleanup runs at all, not "the defaults apply" — so this is
@@ -124,48 +127,69 @@
     }
   }
 
-  async function load() {
-    await loadSettings()
-    await loadCustomCmds()
+  let loadSeq = 0
+
+  async function load(serverId: string) {
+    const seq = ++loadSeq
+    pluginMetrics = []
+    await loadSettings(serverId, seq)
+    if (seq !== loadSeq || serverId !== servers.currentId) return
+    await Promise.all([
+      loadCustomCmds(serverId, seq),
+      api.pluginMetricKeys().then(
+        (keys) => {
+          if (seq === loadSeq && serverId === servers.currentId) pluginMetrics = keys
+        },
+        () => {
+          if (seq === loadSeq && serverId === servers.currentId) pluginMetrics = []
+        },
+      ),
+    ])
   }
 
-  async function loadSettings() {
+  async function loadSettings(serverId: string, seq: number) {
     loading = true
     loadError = null
     try {
-      applyLoaded(await api.getSettings())
+      const view = await api.getSettings()
+      if (seq === loadSeq && serverId === servers.currentId) applyLoaded(view)
     } catch (e) {
-      loadError = errorText(e)
+      if (seq === loadSeq && serverId === servers.currentId) loadError = errorText(e)
     } finally {
-      loading = false
+      if (seq === loadSeq && serverId === servers.currentId) loading = false
     }
   }
 
   /// The settings as stored now, in place: a spinner here would take the push
   /// channels down with an edit in them.
   async function refreshSettings() {
+    const serverId = servers.currentId
+    const seq = ++loadSeq
     try {
-      applyLoaded(await api.getSettings())
+      const view = await api.getSettings()
+      if (seq !== loadSeq || serverId !== servers.currentId) return
+      applyLoaded(view)
       saveError = null
       saveStale = false
     } catch (e) {
-      saveError = errorText(e)
+      if (seq === loadSeq && serverId === servers.currentId) saveError = errorText(e)
     }
   }
 
   /// Separate from the settings load and deliberately not fatal to it: an
   /// agent whose home directory is unreadable still has settings worth
   /// showing.
-  async function loadCustomCmds() {
+  async function loadCustomCmds(serverId = servers.currentId, seq = loadSeq) {
     customCmdsError = null
     customCmdsStale = false
     try {
       const view = await api.getCustomCmds()
+      if (seq !== loadSeq || serverId !== servers.currentId) return
       customCmds = view.commands.map((c) => ({ ...c }))
       customCmdsRevision = view.revision
       customCmdsEditable = view.editable
     } catch (e) {
-      customCmdsError = errorText(e)
+      if (seq === loadSeq && serverId === servers.currentId) customCmdsError = errorText(e)
     }
   }
 
@@ -179,7 +203,28 @@
   const refused = $derived(caps?.access?.ok === false)
 
   $effect(() => {
-    if (servers.authenticated && !refused) void load()
+    const serverId = servers.currentId
+    saving = false
+    saveError = null
+    saveOk = false
+    saveStale = false
+    customCmdsSaving = false
+    customCmdsError = null
+    customCmdsOk = false
+    customCmdsStale = false
+    if (servers.authenticated && !refused) {
+      void load(serverId)
+    } else {
+      loadSeq++
+      settings = null
+      loadError = null
+      pluginMetrics = []
+      customCmds = []
+      loading = false
+    }
+    return () => {
+      loadSeq++
+    }
   })
 
   const isLive = $derived(
@@ -223,20 +268,25 @@
   }
 
   async function saveCustomCmds() {
+    const serverId = servers.currentId
+    const seq = loadSeq
     customCmdsSaving = true
     customCmdsError = null
     customCmdsStale = false
     customCmdsOk = false
     try {
       const view = await api.updateCustomCmds(customCmds.map((c) => ({ ...c, name: c.name.trim() })), customCmdsRevision)
+      if (seq !== loadSeq || serverId !== servers.currentId) return
       customCmds = view.commands.map((c) => ({ ...c }))
       customCmdsRevision = view.revision
       customCmdsOk = true
     } catch (e) {
-      customCmdsError = errorText(e)
-      customCmdsStale = changedElsewhere(e)
+      if (seq === loadSeq && serverId === servers.currentId) {
+        customCmdsError = errorText(e)
+        customCmdsStale = changedElsewhere(e)
+      }
     } finally {
-      customCmdsSaving = false
+      if (seq === loadSeq && serverId === servers.currentId) customCmdsSaving = false
     }
   }
 
@@ -273,6 +323,8 @@
       return
     }
 
+    const serverId = servers.currentId
+    const seq = loadSeq
     saving = true
     saveError = null
     saveStale = false
@@ -289,16 +341,19 @@
     }
     try {
       await api.updateSettings(payload, settings.revision)
+      if (seq !== loadSeq || serverId !== servers.currentId) return
       saveOk = true
       // As stored now, under what is drawn: the push channels and the commands
       // are saved by buttons of their own, and may be halfway through an edit.
       const stored = await api.getSettings().catch(() => null)
-      if (stored) applyLoaded(stored)
+      if (stored && seq === loadSeq && serverId === servers.currentId) applyLoaded(stored)
     } catch (e) {
-      saveError = errorText(e)
-      saveStale = changedElsewhere(e)
+      if (seq === loadSeq && serverId === servers.currentId) {
+        saveError = errorText(e)
+        saveStale = changedElsewhere(e)
+      }
     } finally {
-      saving = false
+      if (seq === loadSeq && serverId === servers.currentId) saving = false
     }
   }
 </script>
@@ -408,6 +463,7 @@
             <Markdown text={$LL.ruleHelpType()} />
             <Markdown text={$LL.ruleHelpMatcher()} />
             <Markdown text={$LL.ruleHelpThreshold()} />
+            <Markdown text={$LL.ruleHelpPlugin({ metric: 'plugin.acme.disk.wear', series: 'plugin.acme.disk.wear{disk=sda}' })} />
           </div>
         </Disclosure>
       </div>
@@ -422,10 +478,18 @@
             <Input label={$LL.ruleName()} placeholder={$LL.ruleNamePlaceholder()} bind:value={rule.name} />
             <Input label={$LL.ruleType()} placeholder="cpu / memory / ..." bind:value={rule.monitor_type} onchange={() => (rules[i] = afterTypeChange(rule))} />
             <Input label={$LL.ruleThreshold()} placeholder={$LL.ruleThresholdPlaceholder()} bind:value={rule.threshold} />
-            <Input label={$LL.ruleMatcher()} placeholder={$LL.ruleMatcherPlaceholder()} bind:value={rule.matcher} />
+            <Input
+              label={$LL.ruleMatcher()}
+              placeholder={$LL.ruleMatcherPlaceholder()}
+              list={rule.monitor_type.trim().toLowerCase() === 'plugin' ? 'plugin-metrics' : undefined}
+              bind:value={rule.matcher}
+            />
           </div>
         </div>
       {/each}
+      <datalist id="plugin-metrics">
+        {#each pluginMetrics as key (key)}<option value={key}></option>{/each}
+      </datalist>
       <div class="py-[7px]">
         <Button variant="tinted" size="sm" icon="add" onclick={addRule}>{$LL.addRule()}</Button>
       </div>

@@ -312,6 +312,7 @@ pub enum PluginHookKind {
     PluginUpdated,
     PluginDisabling,
     SettingsChanged,
+    MetricsChanged,
 }
 
 impl From<HookKind> for PluginHookKind {
@@ -337,6 +338,7 @@ impl From<HookKind> for PluginHookKind {
             HookKind::PluginUpdated => Self::PluginUpdated,
             HookKind::PluginDisabling => Self::PluginDisabling,
             HookKind::SettingsChanged => Self::SettingsChanged,
+            HookKind::MetricsChanged => Self::MetricsChanged,
         }
     }
 }
@@ -1994,20 +1996,36 @@ pub async fn plugin_run_command(
         .await;
     match ran {
         Ok(text) => Ok(PluginCommandAnswer::Done { text }),
-        Err(CommandFailure::Refused(e @ CommandError::Arguments(_))) => Ok(PluginCommandAnswer::Refused {
-            detail: e.explain(),
-            problems: match e {
-                CommandError::Arguments(refused) => refused,
-                CommandError::Unknown | CommandError::WrongContext => Default::default(),
-            }
-                .into_iter()
-                .map(|(key, e)| PluginSettingProblem { key, error: e.map_or(PluginSettingError::Unknown, Into::into) })
-                .collect(),
-        }),
-        // Neither is offered: an update since it was.
-        Err(CommandFailure::Refused(CommandError::Unknown | CommandError::WrongContext)) => {
-            Err(PluginBridgeError::UnknownMethod { method: call.command })
+        Err(CommandFailure::Refused(e)) => {
+            Ok(PluginCommandAnswer::Refused { detail: e.explain(), problems: argument_problems(e, call.command)? })
         }
+        Err(CommandFailure::Invoke(e)) => Err(e.into()),
+    }
+}
+
+/// What is wrong with each argument.
+fn argument_problems(e: CommandError, command: String) -> Result<Vec<PluginSettingProblem>, PluginBridgeError> {
+    match e {
+        CommandError::Arguments(refused) => Ok(refused
+            .into_iter()
+            .map(|(key, e)| PluginSettingProblem { key, error: e.map_or(PluginSettingError::Unknown, Into::into) })
+            .collect()),
+        // Neither is offered: an update since it was.
+        CommandError::Unknown | CommandError::WrongContext => Err(PluginBridgeError::UnknownMethod { method: command }),
+    }
+}
+
+/// What is wrong with [args], a JSON object, for [command] of plugin [id] on a
+/// server; nothing is run.
+pub async fn plugin_check_command(
+    id: String,
+    command: String,
+    args: String,
+) -> Result<Vec<PluginSettingProblem>, PluginBridgeError> {
+    let call = CommandCall { command, server_id: None, target: CommandTarget::Server, args: setting_values(&args)? };
+    match get_manager().await?.check_command(&id, &call) {
+        Ok(()) => Ok(Vec::new()),
+        Err(CommandFailure::Refused(e)) => argument_problems(e, call.command),
         Err(CommandFailure::Invoke(e)) => Err(e.into()),
     }
 }
@@ -2207,16 +2225,42 @@ pub async fn plugin_dispatch_hook(
             },
         )
         .await;
-    Ok(results
+    Ok(heard(kind, results))
+}
+
+/// The plugins that took a hook of [kind], the others logged.
+fn heard(kind: HookKind, results: Vec<(String, Result<(), InvokeFailure>)>) -> Vec<String> {
+    results
         .into_iter()
         .filter_map(|(id, res)| match res {
-            Ok(_) => Some(id),
+            Ok(()) => Some(id),
             Err(err) => {
                 log::warn!("plugin hook {kind:?} failed for {id}: {err:?}");
                 None
             }
         })
-        .collect())
+        .collect()
+}
+
+/// Tells the plugins that watch metrics of those that changed on server
+/// [target_id]; the plugins that were. The rest is as for
+/// [`plugin_dispatch_hook`].
+pub async fn plugin_tell_metric_changes(
+    target_id: String,
+    excluded_plugins: Option<Vec<String>>,
+    locale: Option<String>,
+    host_call: impl Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
+) -> Result<Vec<String>, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let metrics = mgr.metrics();
+    let excluded = excluded_plugins.map(|v| v.into_iter().collect::<std::collections::BTreeSet<_>>());
+    let host_call: Arc<HookHostCall> = Arc::new(host_call);
+    let results = mgr
+        .dispatch_metric_changes(&target_id, excluded.as_ref(), |plugin_id, policy, cancel| {
+            unattended_bridge(&host_call, "hook", plugin_id, policy, Some(&target_id), locale.as_deref(), cancel, &metrics)
+        })
+        .await;
+    Ok(heard(HookKind::MetricsChanged, results))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2286,6 +2330,71 @@ pub async fn plugin_guard(
         })
         .await;
     Ok(objections.into_iter().map(Into::into).collect())
+}
+
+/// What one kind of a plugin's entry points used, in microseconds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginEntryUsage {
+    pub kind: PluginExportKind,
+    pub calls: i64,
+    /// Those that ended without an answer: a crash, no time left, cancelled.
+    pub unanswered: i64,
+    /// Time the plugin itself ran.
+    pub cpu_us: i64,
+    pub max_cpu_us: i64,
+    /// Time its calls took, what they waited for included.
+    pub wall_us: i64,
+    pub max_wall_us: i64,
+}
+
+/// A probe the app runs for a plugin on its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginProbeCadence {
+    pub id: String,
+    /// While the server's page is open, and otherwise.
+    pub focused_secs: u32,
+    pub background_secs: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginUsage {
+    pub loaded_secs: i64,
+    /// The most memory one instance held, in bytes.
+    pub peak_memory: i64,
+    pub entries: Vec<PluginEntryUsage>,
+    pub probes: Vec<PluginProbeCadence>,
+}
+
+/// What plugin [id]'s calls used since it was loaded; none before its first.
+pub async fn plugin_usage(id: String) -> Result<Option<PluginUsage>, PluginBridgeError> {
+    let (usage, probes) = get_manager().await?.usage(&id)?;
+    let Some(usage) = usage else { return Ok(None) };
+    let secs = |ms: u64| (ms / 1000) as u32;
+    let count = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
+    Ok(Some(PluginUsage {
+        loaded_secs: count(usage.loaded_secs),
+        peak_memory: count(usage.peak_memory),
+        entries: usage
+            .entries
+            .into_iter()
+            .map(|(kind, e)| PluginEntryUsage {
+                kind: kind.into(),
+                calls: count(e.calls),
+                unanswered: count(e.unanswered),
+                cpu_us: count(e.cpu_us),
+                max_cpu_us: count(e.max_cpu_us),
+                wall_us: count(e.wall_us),
+                max_wall_us: count(e.max_wall_us),
+            })
+            .collect(),
+        probes: probes
+            .into_iter()
+            .filter_map(|p| {
+                let (focused, background) = (p.tier.interval_ms(true)?, p.tier.interval_ms(false)?);
+                Some(PluginProbeCadence { id: p.id, focused_secs: secs(focused), background_secs: secs(background) })
+            })
+            .collect(),
+    }))
 }
 
 /// Evicts idle resident Wasmtime Stores older than [max_age_secs] (or all idle

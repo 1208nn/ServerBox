@@ -55,6 +55,7 @@ my-plugin/
 | `minHostVersion`, `maxHostVersion` | Optional oldest and newest release of each host, both included, as `major.minor.patch`: `{"app": "1.0.2206", "monitor": "0.7.0"}`. Checked before an install or update; an installed plugin goes on running. Older App releases and Monitor 0.6.x ignore them; Monitor < 0.6.0 rejects unknown manifest fields. |
 | `settings` | Optional: what the user may set, see [Settings](#settings). |
 | `commands` | Optional: what the user may run where it applies, see [Commands](#commands). |
+| `watchMetrics` | Optional: the metrics the plugin is told of when they change, see [Watching metrics](#watching-metrics). |
 | `guards` | Optional: the actions the plugin is asked about before they are done, see [Guards](#guards). |
 | `cardSlot` | Optional server-detail placement: `"compute"`, `"storage"`, `"network"`, `"hardware"`, `"system"`, or `"card"` (standalone). |
 | `dependencies` | Optional list (max 32) of server-side CLI tools the plugin uses (`tool`, `required`, `group`, `purpose`, `os`, `packages`, `manualOnly`). The host probes missing/outdated tools without root, previews the distro package manager command, and handles privileged installation with user confirmation so plugins do not need `root` permission just to install prerequisites. Plugins can open the host dependency sheet via `UiActionSpec::open_deps` or `UiEffect::open_deps` (set `minHostVersion` to `app: "1.0.2304"` / `monitor: "0.7.0"` when emitting `openDeps`). |
@@ -107,6 +108,7 @@ A plugin exporting `sbm:app/hooks@0.1.0` names the kinds it wants in `subscribed
 | `plugin-updated` | This plugin runs as another version than before, also one gone back to | `previous`, `version` (no `server-id`) | yes | yes |
 | `plugin-disabling` | This plugin is about to be turned off or removed, which waits for it for at most 3 seconds | `version` (no `server-id`) | yes | on removal |
 | `settings-changed` | This plugin's settings were saved and are not what they were | `keys` (no `server-id`) | yes | yes |
+| `metrics-changed` | Metrics it watches have another value, or are gone; at most every 10 seconds per server ([Watching metrics](#watching-metrics)) | `keys` | yes | yes |
 
 \* Needs the `events` permission, and at most 30 of a kind are sent in a minute. `server-id` is none for a terminal or a file on the App's own device.
 
@@ -132,6 +134,22 @@ sbm_plugin_sdk::define_hooks!(MyPlugin, exports::sbm::app::hooks, {
 ```
 
 `monitor/examples/plugin-native-demo` uses it to keep the last event it was told of.
+
+## Watching metrics
+
+A plugin with the `status` permission can react to what the host and other plugins measure, without a probe of its own:
+
+```json
+"permissions": ["status"],
+"watchMetrics": ["plugin.acme.ups.*", "core.cpu.usage"]
+```
+
+- An entry is a metric's key, or the start of some with `.*` after it: `core.*`, `plugin.<publisher>.<name>.*`. Up to 16. The plugin's own metrics are left out.
+- The `metrics-changed` hook names the keys that have another value than when the plugin was last told, or are gone. `sbm:app/metrics` `query-latest` reads them. The first time, that is every metric there is.
+- The App looks after each refresh of a server's status, Monitor after each sample. More than 64 keys arrive in several events.
+- Hosts released before `watchMetrics` existed ignore it.
+
+On Monitor an [alert rule](/docs/advanced/monitor-agent/#alert-rules) can compare a plugin's metric too, and `alert-firing` tells the plugins with the `events` permission.
 
 ## Settings
 
@@ -171,13 +189,14 @@ A plugin declares commands in `manifest.json` and runs them in `sbm:app/commands
 | `contexts` | Shown in | `target` |
 |---|---|---|
 | `global` | The palette | `global` |
-| `server` | The palette, which asks for the server, and the server's plugins | `server` |
+| `server` | The palette, which asks for the server or, in the App, the servers, and the server's plugins | `server` |
 | `file` | The menu of a file or folder of a server | `file`: `path`, `directory` |
 | `container` | The menu of a container (the App), its actions (Monitor) | `container`: `id`, `name` |
 | `process` | The menu of a top process on a server's page (App only) | `process`: `pid`, `name` |
 
 - The palette is `Ctrl+Shift+P` (`⌘⇧P`) and the plugins page in the App, and Spotlight (`Ctrl+K`, `⌘K`) in Monitor.
 - `run(command, server-id, target, args)` gets `args` as a JSON object, checked and with the defaults filled in. It is an ordinary call: 60 seconds, the approved permissions, and sudo's password asked for when it needs root.
+- Run on several servers from the App's palette, a `server` command is a call for each, at most four at a time. Its arguments are asked for and checked once, and what each server answers is listed; those that failed can be run again.
 - The text it answers is shown; none means there is nothing to say.
 - `id` has at most 32 lowercase letters, digits and `_`. `args` take the types of [settings](#settings), at most 8. Up to 32 commands.
 - `destructive` asks before it runs. `icon` is a Material Symbols name; without one the plugin's `glyph` is used.

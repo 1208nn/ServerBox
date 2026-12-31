@@ -30,6 +30,12 @@ typedef PluginHookDispatchFn = Future<void> Function({
   List<String>? excludedPlugins,
 });
 
+/// Tells metric-watching plugins of metric changes on [serverId] in [container].
+typedef PluginTellMetricChangesFn = Future<void> Function({
+  required ProviderContainer container,
+  required String serverId,
+});
+
 /// Container-scoped dispatcher coordinating throttled, deduplicated lifecycle
 /// hook dispatch from host server events to enabled plugins without eagerly
 /// initializing the Wasmtime runtime when no plugins are loaded.
@@ -44,12 +50,14 @@ final class PluginHookDispatcher {
   final LoadedPluginsReader _readPlugins;
   final ExcludedPluginsForServerReader _readExcludedPlugins;
   final PluginHookDispatchFn _dispatchHook;
+  final PluginTellMetricChangesFn _tellMetricChangesFn;
 
   PluginHookDispatcher({
     required this._readPlugins,
     required this._readExcludedPlugins,
     required this._dispatchHook,
-  });
+    required PluginTellMetricChangesFn tellMetricChanges,
+  }) : _tellMetricChangesFn = tellMetricChanges;
 
   final Map<String, DateTime> _lastStatusAt = {};
 
@@ -124,8 +132,31 @@ final class PluginHookDispatcher {
       }
     }
 
+    if (_hasHookSubscriber(plugins, ffi.PluginHookKind.metricsChanged)) {
+      tasks.add(_tellMetricChanges(container, serverId));
+    }
+
     if (tasks.isNotEmpty) {
       await Future.wait(tasks);
+    }
+  }
+
+  /// Which metrics changed is known where they are kept; one look at a time for
+  /// each server.
+  Future<void> _tellMetricChanges(
+    ProviderContainer container,
+    String serverId,
+  ) async {
+    final key = '${ffi.PluginHookKind.metricsChanged.name}::$serverId';
+    if (!_inFlight.add(key)) return;
+    try {
+      await _tellMetricChangesFn(container: container, serverId: serverId);
+    } on StateError {
+      // Container was disposed while the hook was running.
+    } catch (e, s) {
+      _log.warning('metric changes failed: $e', e, s);
+    } finally {
+      _inFlight.remove(key);
     }
   }
 

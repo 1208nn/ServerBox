@@ -3477,6 +3477,12 @@ abstract class AppLocalizations {
   /// **'Metric: cpu / memory / swap / disk / network / temperature. Matcher: cpu0 for one core, used / free / avail for memory, rx / tx for network; disk and temperature ignore it. Threshold: a comparator and a value, such as >=80%, >=70c or >10m/s.'**
   String get ruleTip;
 
+  /// No description provided for @rulePluginTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Matcher: the key of a metric a plugin publishes, such as {metric}, or {series} for one series of it. Threshold: a value with or without a unit (>=20, <20%), or a state (=offline, !=online).'**
+  String rulePluginTip(String metric, String series);
+
   /// User-facing label or message for push channels.
   ///
   /// In en, this message translates to:
@@ -12355,6 +12361,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Host'**
   String get pluginDiagHostCalls;
+
+  /// No description provided for @pluginUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'Resources used'**
+  String get pluginUsage;
+
+  /// No description provided for @pluginUsageCpu.
+  ///
+  /// In en, this message translates to:
+  /// **'CPU time'**
+  String get pluginUsageCpu;
+
+  /// No description provided for @pluginUsageMemory.
+  ///
+  /// In en, this message translates to:
+  /// **'Peak memory'**
+  String get pluginUsageMemory;
+
+  /// No description provided for @pluginUsageLongest.
+  ///
+  /// In en, this message translates to:
+  /// **'longest {time}'**
+  String pluginUsageLongest(String time);
+
+  /// No description provided for @pluginUsageEvery.
+  ///
+  /// In en, this message translates to:
+  /// **'every {background}, {focused} on the server\'s page'**
+  String pluginUsageEvery(String background, String focused);
+
+  /// No description provided for @pluginBatchServers.
+  ///
+  /// In en, this message translates to:
+  /// **'On {count} servers'**
+  String pluginBatchServers(String count);
+
+  /// No description provided for @pluginBatchDone.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} done'**
+  String pluginBatchDone(String done, String total);
+
+  /// No description provided for @pluginBatchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} failed'**
+  String pluginBatchFailed(String count);
 
   /// No description provided for @pluginDiagExitCode.
   ///

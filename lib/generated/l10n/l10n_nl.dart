@@ -1989,6 +1989,11 @@ class AppLocalizationsNl extends AppLocalizations {
       'Metriek: cpu / memory / swap / disk / network / temperature. Matcher: cpu0 voor één kern, used / free / avail voor geheugen en rx / tx voor netwerk; bij schijf en temperatuur wordt deze genegeerd. Drempel: een vergelijkingsoperator en een waarde, zoals >=80%, >=70c of >10m/s.';
 
   @override
+  String rulePluginTip(String metric, String series) {
+    return 'Matcher: de sleutel van een metriek die een plug-in publiceert, zoals $metric, of $series voor één reeks ervan. Drempel: een waarde met of zonder eenheid (>=20, <20%), of een toestand (=offline, !=online).';
+  }
+
+  @override
   String get pushChannels => 'Meldingskanalen';
 
   @override
@@ -7334,6 +7339,40 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String get pluginUsage => 'Gebruikte bronnen';
+
+  @override
+  String get pluginUsageCpu => 'CPU-tijd';
+
+  @override
+  String get pluginUsageMemory => 'Piekgeheugen';
+
+  @override
+  String pluginUsageLongest(String time) {
+    return 'langste $time';
+  }
+
+  @override
+  String pluginUsageEvery(String background, String focused) {
+    return 'elke $background, $focused op de serverpagina';
+  }
+
+  @override
+  String pluginBatchServers(String count) {
+    return 'Op $count servers';
+  }
+
+  @override
+  String pluginBatchDone(String done, String total) {
+    return '$done van $total klaar';
+  }
+
+  @override
+  String pluginBatchFailed(String count) {
+    return '$count mislukt';
+  }
 
   @override
   String pluginDiagExitCode(int code) {

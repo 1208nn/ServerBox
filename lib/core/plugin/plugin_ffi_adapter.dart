@@ -239,6 +239,16 @@ abstract interface class PluginFfiAdapter {
     String? locale,
   });
 
+  /// Tells the plugins that watch metrics of those that changed on [targetId];
+  /// the rest is as for [dispatchHook].
+  Future<List<String>> tellMetricChanges(
+    FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
+    hostCall, {
+    required String targetId,
+    required String locale,
+    List<String>? excludedPlugins,
+  });
+
   /// Asks the plugins that guard [action]; the rest is as for [dispatchHook].
   Future<List<ffi.PluginObjection>> guard(
     ffi.PluginGuardedAction action,
@@ -261,6 +271,13 @@ abstract interface class PluginFfiAdapter {
     String? targetId,
     String? locale,
   });
+
+  /// What is wrong with [args] for [command] of plugin [id] on a server.
+  Future<List<ffi.PluginSettingProblem>> checkCommand(
+    String id,
+    String command,
+    String args,
+  );
 
   /// What an agent's [arguments] ask [command] of plugin [id] for.
   Future<ffi.PluginToolCall> toolCall(
@@ -296,6 +313,9 @@ abstract interface class PluginFfiAdapter {
     String id,
     String values,
   );
+
+  /// What plugin [id]'s calls used since it was loaded; none before its first.
+  Future<ffi.PluginUsage?> usage(String id);
   Future<int> trimIdleInstances(Duration maxAge);
   Future<bool> hasProbePlugins();
   Future<ffi.PluginProbeBatch?> planSshProbes({
@@ -528,6 +548,20 @@ final class RealPluginFfiAdapter implements PluginFfiAdapter {
   );
 
   @override
+  Future<List<String>> tellMetricChanges(
+    FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
+    hostCall, {
+    required String targetId,
+    required String locale,
+    List<String>? excludedPlugins,
+  }) => ffi.pluginTellMetricChanges(
+    targetId: targetId,
+    excludedPlugins: excludedPlugins,
+    locale: locale,
+    hostCall: hostCall,
+  );
+
+  @override
   Future<List<ffi.PluginObjection>> guard(
     ffi.PluginGuardedAction action,
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
@@ -589,6 +623,13 @@ final class RealPluginFfiAdapter implements PluginFfiAdapter {
       if (ownsHandle) ffiCancel.dispose();
     }
   }
+
+  @override
+  Future<List<ffi.PluginSettingProblem>> checkCommand(
+    String id,
+    String command,
+    String args,
+  ) => ffi.pluginCheckCommand(id: id, command: command, args: args);
 
   @override
   Future<ffi.PluginToolCall> toolCall(
@@ -662,6 +703,9 @@ final class RealPluginFfiAdapter implements PluginFfiAdapter {
     String id,
     String values,
   ) => ffi.pluginCheckSettings(id: id, values: values);
+
+  @override
+  Future<ffi.PluginUsage?> usage(String id) => ffi.pluginUsage(id: id);
 
   @override
   Future<int> trimIdleInstances(Duration maxAge) async {

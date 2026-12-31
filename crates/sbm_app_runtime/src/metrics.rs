@@ -6,12 +6,13 @@
 //! flow through one typed, zero-FFI-hop data plane.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::RwLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Mutex, MutexGuard, RwLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::runtime::AppError;
+use crate::watch::{Watches, matches};
 
 pub const MAX_SERIES_POINTS: usize = 300;
 pub const MAX_PUBLISH_BATCH: usize = 128;
@@ -25,6 +26,10 @@ pub const MAX_LABEL_LEN: usize = 64;
 pub const MAX_TEXT_LEN: usize = 256;
 pub const MAX_UNIT_LEN: usize = 32;
 pub const MAX_QUERY_RESULTS: usize = 512;
+/// Maximum allowed forward clock skew on caller-supplied `ts_ms`; timestamps
+/// further in the future are clamped to host `now_ms()` so a plugin cannot pin
+/// stale readings or defeat LRU series eviction.
+pub const MAX_FUTURE_SKEW_MS: u64 = 60_000;
 
 /// Typed value of a metric sample.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,16 +117,18 @@ struct MetricState {
 #[derive(Default)]
 pub struct MetricStore {
     state: RwLock<MetricState>,
+    watches: Mutex<Watches>,
 }
 
-fn now_ms() -> u64 {
+/// The clock `ts_ms` is read from.
+pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
 }
 
-fn valid_metric_key(key: &str) -> bool {
+pub fn valid_metric_key(key: &str) -> bool {
     if key.is_empty() || key.len() > MAX_KEY_LEN {
         return false;
     }
@@ -130,6 +137,14 @@ fn valid_metric_key(key: &str) -> bool {
     }
     key.bytes()
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+pub fn valid_label_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= MAX_LABEL_LEN
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
 }
 
 fn canonicalize_labels(labels: Vec<(String, String)>) -> Result<Vec<(String, String)>, AppError> {
@@ -143,10 +158,7 @@ fn canonicalize_labels(labels: Vec<(String, String)>) -> Result<Vec<(String, Str
         if k.is_empty() || k.len() > MAX_LABEL_LEN || v.len() > MAX_LABEL_LEN {
             return Err(AppError::InvalidArgument("invalid label length".into()));
         }
-        if !k
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
-        {
+        if !valid_label_key(k) {
             return Err(AppError::InvalidArgument(format!("invalid label key: {k}")));
         }
     }
@@ -205,7 +217,7 @@ fn validate_sample(
         }
         MetricValue::Counter(_) => {}
     }
-    if sample.ts_ms == 0 {
+    if sample.ts_ms == 0 || sample.ts_ms > default_ts_ms.saturating_add(MAX_FUTURE_SKEW_MS) {
         sample.ts_ms = default_ts_ms;
     }
     Ok(sample)
@@ -364,6 +376,9 @@ impl MetricStore {
                 .map(|(k, _)| k.clone())
         {
             targets.remove(&oldest_key);
+            // Lock order is strictly `state -> watches` everywhere in `MetricStore`,
+            // preventing a concurrent `watched_changes` from re-inserting the evicted target.
+            self.watches().forget_target(&oldest_key);
         }
         let bucket = targets.entry(target_id.to_string()).or_default();
 
@@ -642,6 +657,95 @@ impl MetricStore {
         (bucket.revision, by_plugin)
     }
 
+    /// The keys [patterns] name whose value on [target_id] is not what [plugin_id]
+    /// was last told (`watch`), its own left out: it knows of those.
+    ///
+    /// Scans `bucket.series` directly under a single read lock (holding
+    /// `state.read()` across `watches` in strict `state -> watches` order) so
+    /// watch patterns are never truncated by [`MAX_QUERY_RESULTS`] and can
+    /// never race with `remove_target` / LRU eviction to leave orphan entries.
+    pub fn watched_changes(&self, plugin_id: &str, target_id: &str, patterns: &[String], now: Instant) -> Vec<String> {
+        self.watched_changes_inner(plugin_id, None, target_id, patterns, now)
+    }
+
+    /// Like [`Self::watched_changes`], returning empty without modifying
+    /// watch state when [plugin_id]'s watch epoch has advanced past
+    /// [expected_watch_epoch].
+    pub fn watched_changes_checked(
+        &self,
+        plugin_id: &str,
+        expected_watch_epoch: u64,
+        target_id: &str,
+        patterns: &[String],
+        now: Instant,
+    ) -> Vec<String> {
+        self.watched_changes_inner(plugin_id, Some(expected_watch_epoch), target_id, patterns, now)
+    }
+
+    fn watched_changes_inner(
+        &self,
+        plugin_id: &str,
+        expected_watch_epoch: Option<u64>,
+        target_id: &str,
+        patterns: &[String],
+        now: Instant,
+    ) -> Vec<String> {
+        if target_id.is_empty() || patterns.is_empty() {
+            return Vec::new();
+        }
+        let own = format!("plugin.{plugin_id}.");
+        let guard = self.state.read().unwrap_or_else(|e| e.into_inner());
+        let Some(bucket) = guard.targets.get(target_id) else {
+            return Vec::new();
+        };
+        let mut matched: BTreeMap<SeriesId, MetricSample> = BTreeMap::new();
+        for pattern in patterns {
+            let prefix = pattern.strip_suffix('*').unwrap_or(pattern);
+            let start = SeriesId {
+                key: prefix.to_string(),
+                labels: Vec::new(),
+            };
+            for (sid, stored) in bucket.series.range(start..) {
+                if !sid.key.starts_with(prefix) {
+                    break;
+                }
+                if sid.key.starts_with(&own) || !matches(pattern, &sid.key) {
+                    continue;
+                }
+                // Patterns may overlap.
+                matched.entry(sid.clone()).or_insert_with(|| stored.latest.clone());
+            }
+        }
+        self.watches().changed_if_epoch(
+            plugin_id,
+            expected_watch_epoch,
+            target_id,
+            matched.into_values().collect(),
+            now,
+        )
+    }
+
+    /// Monotonic watch-invalidation epoch for [plugin_id], bumped whenever
+    /// [`Self::forget_watches`], [`Self::forget_all_watches`], or
+    /// [`Self::remove_plugin`] clears its watch state.
+    pub fn watch_epoch(&self, plugin_id: &str) -> u64 {
+        self.watches().epoch(plugin_id)
+    }
+
+    /// Clears recorded metric-watch state for [plugin_id] across every target.
+    pub fn forget_watches(&self, plugin_id: &str) {
+        self.watches().forget_plugin(plugin_id);
+    }
+
+    /// Clears all recorded metric-watch state across every plugin and target.
+    pub fn forget_all_watches(&self) {
+        self.watches().forget_all();
+    }
+
+    fn watches(&self) -> MutexGuard<'_, Watches> {
+        self.watches.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Monotonic invalidation epoch for [target_id], bumped by [`remove_target`].
     pub fn target_epoch(&self, target_id: &str) -> u64 {
         let guard = self.state.read().unwrap_or_else(|e| e.into_inner());
@@ -660,6 +764,7 @@ impl MetricStore {
         guard.targets.remove(target_id);
         let ep = guard.target_epochs.entry(target_id.to_string()).or_insert(0);
         *ep = ep.wrapping_add(1);
+        self.watches().forget_target(target_id);
     }
 
     /// Removes all series published by [plugin_id] across every target and bumps
@@ -685,6 +790,7 @@ impl MetricStore {
                     .insert(plugin_id.to_string(), bucket.revision);
             }
         }
+        self.watches().forget_plugin(plugin_id);
     }
 }
 
@@ -932,5 +1038,79 @@ mod tests {
             .publish_core("srv-old", vec![gauge("core.cpu.total", 20.0, 1000)])
             .unwrap();
         assert!(recreated_rev > initial_rev);
+    }
+
+    #[test]
+    fn clamps_far_future_timestamps_to_host_now() {
+        let store = MetricStore::new();
+        let before = now_ms();
+        let (_, accepted) = store
+            .publish_plugin_with_accepted(
+                "srv-a",
+                "example.demo",
+                vec![gauge("plugin.example.demo.load", 12.0, u64::MAX)],
+            )
+            .unwrap();
+        let after = now_ms();
+        assert_eq!(accepted.len(), 1);
+        assert!(
+            accepted[0].ts_ms >= before && accepted[0].ts_ms <= after,
+            "future ts_ms {} should be clamped to [{before}, {after}]",
+            accepted[0].ts_ms
+        );
+    }
+
+    #[test]
+    fn watched_changes_scans_past_query_limit_and_eviction_forgets_watches() {
+        let store = MetricStore::new();
+        let now = Instant::now();
+        // Publish > MAX_QUERY_RESULTS series across plugins under `plugin.acme.`.
+        let mut idx = 0usize;
+        for p in 0..6 {
+            let plugin = format!("acme.p{p}");
+            let mut batch = Vec::new();
+            for j in 0..100 {
+                batch.push(gauge(&format!("plugin.{plugin}.m{j:03}"), idx as f64, 1000));
+                idx += 1;
+            }
+            store.publish_plugin("srv-a", &plugin, batch).unwrap();
+        }
+        // `plugin.acme.p5.m099` sits past index 512 (MAX_QUERY_RESULTS).
+        let changed = store.watched_changes(
+            "acme.watcher",
+            "srv-a",
+            &["plugin.acme.p5.m099".to_string()],
+            now,
+        );
+        assert_eq!(changed, vec!["plugin.acme.p5.m099".to_string()]);
+        // Same value does not re-fire.
+        assert!(
+            store
+                .watched_changes(
+                    "acme.watcher",
+                    "srv-a",
+                    &["plugin.acme.p5.m099".to_string()],
+                    now + crate::watch::WATCH_MIN_INTERVAL,
+                )
+                .is_empty()
+        );
+
+        // Evicting `srv-a` via LRU target cap forgets its watch state so a
+        // recreated `srv-a` reports the same value again.
+        for i in 0..MAX_TARGETS {
+            store
+                .publish_core(&format!("srv-other-{i}"), vec![gauge("core.cpu.total", i as f64, 1000)])
+                .unwrap();
+        }
+        store
+            .publish_plugin("srv-a", "acme.p5", vec![gauge("plugin.acme.p5.m099", 599.0, 1000)])
+            .unwrap();
+        let after_evict = store.watched_changes(
+            "acme.watcher",
+            "srv-a",
+            &["plugin.acme.p5.m099".to_string()],
+            now + crate::watch::WATCH_MIN_INTERVAL,
+        );
+        assert_eq!(after_evict, vec!["plugin.acme.p5.m099".to_string()]);
     }
 }

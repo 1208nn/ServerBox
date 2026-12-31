@@ -1985,6 +1985,11 @@ class AppLocalizationsAz extends AppLocalizations {
       'Metrika: cpu / memory / swap / disk / network / temperature. Uyğunlaşdırıcı: bir nüvə üçün cpu0, yaddaş üçün used / free / avail, şəbəkə üçün rx / tx; disk və temperatur bunu nəzərə almır. Hədd: >=80%, >=70c və ya >10m/s kimi müqayisə operatoru və dəyər.';
 
   @override
+  String rulePluginTip(String metric, String series) {
+    return 'Uyğunlaşdırıcı: plaqinin yayımladığı metrikanın açarı, məsələn $metric, yaxud onun bir sırası üçün $series. Hədd: vahidli və ya vahidsiz qiymət (>=20, <20%) və ya vəziyyət (=offline, !=online).';
+  }
+
+  @override
   String get pushChannels => 'Bildiriş kanalları';
 
   @override
@@ -7259,6 +7264,40 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String get pluginUsage => 'İstifadə olunan resurslar';
+
+  @override
+  String get pluginUsageCpu => 'CPU vaxtı';
+
+  @override
+  String get pluginUsageMemory => 'Yaddaş piki';
+
+  @override
+  String pluginUsageLongest(String time) {
+    return 'ən uzun $time';
+  }
+
+  @override
+  String pluginUsageEvery(String background, String focused) {
+    return 'hər $background, server səhifəsində hər $focused';
+  }
+
+  @override
+  String pluginBatchServers(String count) {
+    return '$count serverdə';
+  }
+
+  @override
+  String pluginBatchDone(String done, String total) {
+    return '$done/$total tamamlandı';
+  }
+
+  @override
+  String pluginBatchFailed(String count) {
+    return '$count uğursuz';
+  }
 
   @override
   String pluginDiagExitCode(int code) {

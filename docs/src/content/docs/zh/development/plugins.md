@@ -55,6 +55,7 @@ my-plugin/
 | `minHostVersion`、`maxHostVersion` | 可选，各宿主支持的最低与最高版本（含边界），格式为 `major.minor.patch`：`{"app": "1.0.2206", "monitor": "0.7.0"}`。在安装或更新前检查；已安装的插件继续运行。早于该字段的 App 版本与 Monitor 0.6.x 会忽略它；Monitor < 0.6.0 会拒绝未知 manifest 字段。 |
 | `settings` | 可选，声明供用户填写的设置项，见[设置项](#设置项)。 |
 | `commands` | 可选，声明供用户在相应位置运行的命令，见[命令](#命令)。 |
+| `watchMetrics` | 可选，声明变化时需要通知插件的指标，见[关注指标](#关注指标)。 |
 | `guards` | 可选，声明执行前需要询问插件的操作，见[操作检查](#操作检查)。 |
 | `cardSlot` | 可选详情页默认槽位：`"compute"`、`"storage"`、`"network"`、`"hardware"`、`"system"` 或 `"card"`（独立卡片）。 |
 | `dependencies` | 可选，插件依赖的宿主机 CLI 工具列表（最多 32 项，含 `tool`、`required`、`group`、`purpose`、`os`、`packages`、`manualOnly`）。宿主以非 root 方式探测缺失或过旧的工具、预览发行版包管理命令，并在用户确认后完成提权安装，插件无需为装依赖额外申请 `root` 权限。插件可通过 `UiActionSpec::open_deps` 或 `UiEffect::open_deps` 唤起宿主的依赖安装弹窗（若输出 `openDeps`，需设置 `minHostVersion` 为 `app: "1.0.2304"` / `monitor: "0.7.0"`）。 |
@@ -107,6 +108,7 @@ world sensors {
 | `plugin-updated` | 本插件运行的版本发生变化，包括回退 | `previous`、`version`（无 `server-id`） | 支持 | 支持 |
 | `plugin-disabling` | 本插件即将被停用或移除，宿主最多等待 3 秒 | `version`（无 `server-id`） | 支持 | 仅移除时 |
 | `settings-changed` | 本插件的设置被保存且发生变化 | `keys`（无 `server-id`） | 支持 | 支持 |
+| `metrics-changed` | 所关注的指标值发生变化或已消失，每台服务器至多每 10 秒一次（[关注指标](#关注指标)） | `keys` | 支持 | 支持 |
 
 \* 需要 `events` 权限，且每种类型每分钟最多发送 30 个。终端或文件位于 App 所在设备时，`server-id` 为空。
 
@@ -132,6 +134,22 @@ sbm_plugin_sdk::define_hooks!(MyPlugin, exports::sbm::app::hooks, {
 ```
 
 `monitor/examples/plugin-native-demo` 用它保存最近一次收到的事件。
+
+## 关注指标
+
+拥有 `status` 权限的插件可以响应宿主和其他插件的测量结果，不需要自行编写 probe：
+
+```json
+"permissions": ["status"],
+"watchMetrics": ["plugin.acme.ups.*", "core.cpu.usage"]
+```
+
+- 每一项为指标的 key，或以 `.*` 结尾的前缀：`core.*`、`plugin.<publisher>.<name>.*`。最多 16 项。插件自身的指标不包含在内。
+- `metrics-changed` hook 会列出自上次通知以来值发生变化或已消失的 key，可以通过 `sbm:app/metrics` 的 `query-latest` 读取。首次通知包含当前所有匹配的指标。
+- App 在每次刷新服务器状态后检查，Monitor 在每次采样后检查。超过 64 个 key 时分多个事件发送。
+- 早于 `watchMetrics` 的宿主版本会忽略该字段。
+
+在 Monitor 上，[告警规则](/docs/zh/advanced/monitor-agent/#告警规则)也可以比较插件的指标，触发时通过 `alert-firing` 通知拥有 `events` 权限的插件。
 
 ## 设置项
 
@@ -171,13 +189,14 @@ sbm_plugin_sdk::define_hooks!(MyPlugin, exports::sbm::app::hooks, {
 | `contexts` | 显示位置 | `target` |
 |---|---|---|
 | `global` | 命令面板 | `global` |
-| `server` | 命令面板（会询问服务器），以及服务器的插件列表 | `server` |
+| `server` | 命令面板（会询问服务器，App 中可选择多台），以及服务器的插件列表 | `server` |
 | `file` | 服务器上文件或文件夹的菜单 | `file`：`path`、`directory` |
 | `container` | 容器的菜单（App）或操作栏（Monitor） | `container`：`id`、`name` |
 | `process` | 服务器页面中高占用进程的菜单（仅 App） | `process`：`pid`、`name` |
 
 - 命令面板在 App 中通过 `Ctrl+Shift+P`（`⌘⇧P`）或插件页面打开，在 Monitor 中为 Spotlight（`Ctrl+K`、`⌘K`）。
 - `run(command, server-id, target, args)` 收到的 `args` 为 JSON 对象，已校验并填入默认值。它是一次普通调用：最长 60 秒，使用已批准的权限，需要 root 时会询问 sudo 密码。
+- 在 App 的命令面板中选择多台服务器时，`server` 命令会在每台服务器上各调用一次，最多同时运行四个。参数只需填写并校验一次，各服务器的结果会逐一列出，失败的可以重新运行。
 - 返回的文本会显示给用户；返回空表示没有需要显示的内容。
 - `id` 最多 32 个字符，由小写字母、数字和 `_` 组成。`args` 使用与[设置项](#设置项)相同的类型，最多 8 个。最多 32 个命令。
 - `destructive` 命令运行前会请求确认。`icon` 为 Material Symbols 图标名，未设置时使用插件的 `glyph`。

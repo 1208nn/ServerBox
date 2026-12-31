@@ -26,6 +26,7 @@ use sbm_app_runtime::hooks::{
     AlertEvent, DisconnectReason, HookEvent, HookKind, HookRate, ServerErrorKind, ServerEvent, TargetChange,
     discovery_backoff,
 };
+use sbm_app_runtime::package::Manifest;
 use tokio::sync::{Mutex, OwnedMutexGuard, watch};
 use tokio::task::JoinSet;
 
@@ -297,11 +298,13 @@ impl Visit {
         }
         let blobs = self.state.blobs.clone();
         let sha = app.sha256.clone();
-        match self.state.apps.backend(&app.sha256, move || blobs.read_blocking(&sha).ok().flatten()).await {
+        match self.state.apps.backend_if_epoch(&self.app_id, &app.sha256, self.epoch, move || blobs.read_blocking(&sha).ok().flatten()).await {
             Ok(backend) => Some((app, backend)),
             Err(e) => {
-                tracing::warn!(app = %self.app_id, "hooks: app backend: {e}");
-                self.update(|h| h.learned(&self.app_id, None, now));
+                if self.alive() {
+                    tracing::warn!(app = %self.app_id, "hooks: app backend: {e}");
+                    self.update(|h| h.learned(&self.app_id, None, now));
+                }
                 None
             }
         }
@@ -412,6 +415,48 @@ impl Visit {
         }
     }
 
+    /// Computes watched metric deltas and delivers `MetricsChanged` only after
+    /// verifying approval, `status` permission, queue/slot admission, and hook
+    /// subscription so unsubscribed/uninstalled apps never leave orphan watch
+    /// state or drop deltas on queue contention.
+    async fn tell_metrics(&self, patterns: &[String], watch_epoch: u64, now: Instant) {
+        let kind = HookKind::MetricsChanged;
+        let Some(cancel) = self.state.apps.background_cancel_rx_if_epoch(&self.app_id, self.epoch) else {
+            return;
+        };
+        let Some((app, backend)) = self.load(now).await else { return };
+        if !kind.allowed(&app.permissions) {
+            return;
+        }
+        let Some(_turn) = self.turn(false).await else { return };
+        if !self.alive() {
+            return;
+        }
+        let Ok(_slot) = self.state.apps.hook_slots.acquire().await else { return };
+        if !self.alive() {
+            return;
+        }
+        if !self.kinds(&backend, &cancel, now).await.contains(&kind) || !self.alive() {
+            return;
+        }
+        let keys = self.state.apps.metrics.watched_changes_checked(
+            &self.app_id,
+            watch_epoch,
+            LOCAL,
+            patterns,
+            now,
+        );
+        if keys.is_empty() || !self.alive() {
+            return;
+        }
+        if self.update(|h| h.rate.allow(&self.app_id, kind, Instant::now())) == Some(true)
+            && self.alive()
+        {
+            let event = HookEvent::MetricsChanged { server_id: LOCAL.into(), keys };
+            self.deliver(&app, &backend, &event, &cancel).await;
+        }
+    }
+
     fn grant(&self, app: &Approved) -> Grant {
         Grant {
             state: self.state.clone(),
@@ -446,7 +491,9 @@ fn event(kind: HookKind) -> Option<HookEvent> {
 /// A sample was taken ([ok]) or failed: tells the apps, detached from the
 /// monitoring loop.
 pub fn spawn_sampled(state: Arc<AppState>, ok: bool) {
-    tokio::spawn(async move { sampled_at(&state, ok, Instant::now()).await });
+    tokio::spawn(async move {
+        tokio::join!(sampled_at(&state, ok, Instant::now()), tell_metric_changes(&state, Instant::now()));
+    });
 }
 
 /// [`spawn_sampled`] at [now], done once every visit it began is.
@@ -510,6 +557,42 @@ pub async fn tell(state: &Arc<AppState>, event: &HookEvent, only: Option<&str>) 
     while told.join_next().await.is_some() {}
 }
 
+/// Tells the apps that watch metrics (`watchMetrics`) of those that changed on
+/// this machine; done once each has heard it.
+pub async fn tell_metric_changes(state: &Arc<AppState>, now: Instant) {
+    let rows: Result<Vec<(String, String, String)>, _> = sqlx::query_as(
+        "SELECT p.app_id, p.manifest, p.approved_permissions FROM desk_app_package p \
+         JOIN desk_app_file f ON f.app_id = p.app_id AND f.path = 'backend.wasm' \
+         WHERE p.approved_permissions IS NOT NULL AND json_extract(p.manifest, '$.watchMetrics') IS NOT NULL",
+    )
+    .fetch_all(&state.db)
+    .await;
+    let rows = rows.unwrap_or_else(|e| {
+        tracing::warn!("watched metrics: {e}");
+        Vec::new()
+    });
+    let mut told = JoinSet::new();
+    for (app_id, manifest, approved_json) in rows {
+        let visit = Visit::of(state, app_id.clone());
+        let watch_epoch = state.apps.metrics.watch_epoch(&app_id);
+        if !visit.alive() {
+            continue;
+        }
+        let Ok(approved_perms) = serde_json::from_str::<Vec<String>>(&approved_json) else { continue };
+        if !HookKind::MetricsChanged.allowed(&approved_perms) {
+            continue;
+        }
+        let wants = state.apps.hooks.locked().may_want(&app_id, HookKind::MetricsChanged, now);
+        let Ok(manifest) = serde_json::from_str::<Manifest>(&manifest) else { continue };
+        if !wants || manifest.watch_metrics.is_empty() {
+            continue;
+        }
+        let patterns = manifest.watch_metrics;
+        told.spawn(async move { visit.tell_metrics(&patterns, watch_epoch, now).await });
+    }
+    while told.join_next().await.is_some() {}
+}
+
 /// Tells [app_id] of [event] only while its lifecycle epoch still equals
 /// [epoch], so a detached lifecycle notification created for one package can
 /// never be delivered to a replacement that landed before the task ran.
@@ -537,7 +620,8 @@ pub fn spawn_alerts(state: &Arc<AppState>, started: Vec<Firing>, ended: Vec<Firi
         let alert = |f: Firing| AlertEvent {
             server_id: LOCAL.into(),
             rule: f.rule,
-            metric: f.monitor_type,
+            // A plugin's metric is told by its name.
+            metric: if f.monitor_type == "plugin" { f.matcher } else { f.monitor_type },
             value: f.value,
             threshold: f.threshold,
         };

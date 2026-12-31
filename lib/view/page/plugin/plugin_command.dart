@@ -9,6 +9,7 @@ import 'package:server_box/core/route/server_capabilities.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/provider/plugin/plugin_batch.dart';
 import 'package:server_box/data/provider/plugin/plugin_service.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -16,6 +17,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
+import 'package:server_box/view/page/plugin/plugin_batch_sheet.dart';
 import 'package:server_box/view/page/plugin/plugin_settings_sheet.dart';
 import 'package:server_box/view/page/routes.dart';
 import 'package:server_box/view/widget/local_vault_sheet.dart';
@@ -124,7 +126,7 @@ Future<void> showPluginPalette(BuildContext context) async {
 }
 
 /// [runPluginCommand] with nothing chosen yet: on the App itself where the
-/// command is for that, else on a server that is asked for.
+/// command is for that, else on the servers that are asked for.
 Future<void> runPluginCommandAnywhere(
   BuildContext context,
   OfferedCommand offered,
@@ -143,20 +145,177 @@ Future<void> runPluginCommandAnywhere(
       service.isServerAllowed(offered.plugin.id, spi.id) &&
       _pluginSupportsServer(container, offered.plugin, spi.id);
   final servers = container.read(serversProvider).servers.values.where(allowed);
-  final spi = servers.length == 1
-      ? servers.single
-      : await pickServer(
+  final chosen = servers.length == 1
+      ? servers.toList()
+      : await pickServers(
           context,
           title: offered.command.title,
           where: (_, spi) => allowed(spi),
         );
-  if (spi == null || !context.mounted) return;
+  if (chosen == null || chosen.isEmpty || !context.mounted) return;
+  if (chosen.length > 1) {
+    return runPluginCommandOnServers(context, offered, chosen);
+  }
   await runPluginCommand(
     context,
     offered,
-    serverId: spi.id,
+    serverId: chosen.single.id,
     target: const ffi.PluginCommandTarget.server(),
   );
+}
+
+/// Asks what [offered] needs to know once, and runs it on each of [servers].
+Future<void> runPluginCommandOnServers(
+  BuildContext context,
+  OfferedCommand offered,
+  List<Spi> servers,
+) async {
+  if (LocalVault.isLocked) return;
+  final (:plugin, :command) = offered;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final service = container.read(pluginServiceProvider);
+  recordPluginUsage(plugin.id);
+  Map<String, Object?>? args;
+  final asked = await _ask(
+    context,
+    offered,
+    note: [
+      l10n.pluginBatchServers('${servers.length}'),
+      servers.map((spi) => spi.name).join(', '),
+    ].join('\n'),
+    run: (entered) async {
+      // Checked before any server runs it: they would all refuse the same.
+      final problems = command.args.isEmpty
+          ? const <ffi.PluginSettingProblem>[]
+          : await service.checkCommand(plugin.id, command.id, entered);
+      if (problems.isEmpty) args = entered;
+      return problems;
+    },
+  );
+  if (!asked || args == null || !context.mounted || LocalVault.isLocked) return;
+
+  // One password at a time, whichever servers want theirs.
+  late final PluginBatch batch;
+  Future<void> prompts = Future.value();
+  Future<String?> askSudo(Spi spi, PluginCancelHandle cancel, String? label) {
+    final answer = prompts.then((_) async {
+      if (cancel.isCancelled || !context.mounted) return null;
+      final trimmedLabel = label?.trim();
+      final sudoLabel =
+          trimmedLabel == null ||
+              trimmedLabel.isEmpty ||
+              trimmedLabel == spi.name
+          ? spi.name
+          : '${spi.name} · $trimmedLabel';
+      return _askBatchSudo(
+        context,
+        serverId: spi.id,
+        label: sudoLabel,
+        cancel: cancel,
+        onCancelBatch: batch.cancel,
+      );
+    });
+    prompts = answer.then((_) {}, onError: (_) {});
+    return answer;
+  }
+
+  batch = PluginBatch(
+    servers: servers,
+    createCancelHandle: service.createCancelHandle,
+    runOn: (spi, cancel) => service.runCommand(
+      container: container,
+      pluginId: plugin.id,
+      command: command.id,
+      target: const ffi.PluginCommandTarget.server(),
+      args: args!,
+      serverId: spi.id,
+      cancel: cancel,
+      sudoPrompt: (_, label) => askSudo(spi, cancel, label),
+    ),
+  );
+
+  await showPluginBatchSheet(context, title: command.title, batch: batch);
+}
+
+/// Asks for [serverId]'s sudo password during a batch run, auto-dismissing if
+/// [cancel] triggers (e.g. wall timeout or batch cancellation) and letting the
+/// user abort the entire batch in one tap via [onCancelBatch].
+Future<String?> _askBatchSudo(
+  BuildContext context, {
+  required String serverId,
+  required String label,
+  required PluginCancelHandle cancel,
+  required VoidCallback onCancelBatch,
+}) async {
+  if (cancel.isCancelled || !context.mounted || LocalVault.isLocked) return null;
+  final sessionEpoch = SudoPassword.sessionEpoch;
+  TextEditingController? made;
+  TextEditingController ctrl() => made ??= TextEditingController();
+  VoidCallback? closeSheet;
+  var closed = false;
+  void finishSheet(BuildContext ctx, [String? result]) {
+    if (closed) return;
+    closed = true;
+    closeSheet = null;
+    ctx.popSheet(result);
+  }
+
+  unawaited(
+    cancel.onCancel.then((_) {
+      if (closed) return;
+      closed = true;
+      closeSheet?.call();
+      closeSheet = null;
+    }),
+  );
+  try {
+    final pwd = await context.showSheet<String>(
+      title: libL10n.sudoPassword,
+      onShown: (close) {
+        if (closed || cancel.isCancelled) {
+          close();
+        } else {
+          closeSheet = close;
+        }
+      },
+      childBuilder: (ctx) => DisposeWith(
+        notifiers: [ctrl()],
+        child: Input(
+          controller: ctrl(),
+          autoFocus: true,
+          type: TextInputType.visiblePassword,
+          obscureText: true,
+          label: label,
+          onSubmitted: (val) => finishSheet(ctx, val),
+        ),
+      ),
+      actionsBuilder: (ctx) => [
+        Btn.text(
+          text: libL10n.stop,
+          textStyle: UIs.textRed,
+          onTap: () {
+            if (closed) return;
+            closed = true;
+            closeSheet = null;
+            onCancelBatch();
+            ctx.popSheet();
+          },
+        ),
+        Btn.cancel(onTap: () => finishSheet(ctx)),
+        Btn.ok(onTap: () => finishSheet(ctx, ctrl().text)),
+      ],
+    );
+    if (cancel.isCancelled || LocalVault.isLocked || pwd == null || pwd.isEmpty) {
+      return null;
+    }
+    if (SudoPassword.sessionEpoch == sessionEpoch) {
+      SudoPassword.remember(serverId, pwd);
+    }
+    return pwd;
+  } finally {
+    closed = true;
+    closeSheet = null;
+  }
 }
 
 /// Asks what [offered] needs to know, runs it on [target] and shows what it has
@@ -205,29 +364,49 @@ Future<void> runPluginCommand(
     }
   }
 
+  await _ask(context, offered, run: run);
+  // Once the form is gone: a sheet raised over it would be what it pops.
+  if (done != null && context.mounted) _say(context, command.title, done!);
+}
+
+/// Asks for [offered]'s arguments, or whether to go on with one that destroys
+/// something, and hands them to [run]; whether it took them. [note] says what
+/// it is about to run on.
+Future<bool> _ask(
+  BuildContext context,
+  OfferedCommand offered, {
+  String? note,
+  required Future<List<ffi.PluginSettingProblem>> Function(
+    Map<String, Object?> args,
+  )
+  run,
+}) async {
+  final (:plugin, :command) = offered;
   if (command.args.isEmpty) {
     if (command.destructive) {
       final sure = await context.showSheet<bool>(
         title: command.title,
-        child: Text(command.description ?? plugin.title),
+        child: Text([command.description ?? plugin.title, ?note].join('\n\n')),
         actions: Btnx.cancelRedOk,
       );
-      if (sure != true) return;
+      if (sure != true) return false;
     }
     try {
-      await run(const {});
+      return (await run(const {})).isEmpty;
     } on ffi.PluginBridgeError_Cancelled {
-      return;
+      return false;
     } on ffi.PluginBridgeError catch (e) {
       Toast.error(command.title, body: formatPluginBridgeError(e));
+      return false;
     }
-    if (done != null && context.mounted) _say(context, command.title, done!);
-    return;
   }
 
   final form = PluginSettingsForm(command.args, secrets: const {}, save: run);
+  var taken = false;
   Future<void> submit() async {
-    if (await form.submit() && context.mounted) context.popSheet();
+    if (!await form.submit()) return;
+    taken = true;
+    if (context.mounted) context.popSheet();
   }
 
   await context.showSheet<void>(
@@ -239,10 +418,10 @@ Future<void> runPluginCommand(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (command.description case final description?)
+            for (final text in [?command.description, ?note])
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(description, style: UIs.text13Grey),
+                child: Text(text, style: UIs.text13Grey),
               ),
             PluginSettingsFields(form: form, onSubmit: submit),
           ],
@@ -254,8 +433,7 @@ Future<void> runPluginCommand(
       Btn.ok(onTap: submit, red: command.destructive),
     ],
   );
-  // Once the form is gone: a sheet raised over it would be what `submit` pops.
-  if (done != null && context.mounted) _say(context, command.title, done!);
+  return taken;
 }
 
 /// What a command answered: a line in passing, more than one to be read.

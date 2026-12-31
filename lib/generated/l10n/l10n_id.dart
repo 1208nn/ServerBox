@@ -1981,6 +1981,11 @@ class AppLocalizationsId extends AppLocalizations {
       'Metrik: cpu / memory / swap / disk / network / temperature. Pencocok: cpu0 untuk satu core, used / free / avail untuk memori, rx / tx untuk jaringan; disk dan suhu mengabaikannya. Ambang: operator pembanding dan nilai, seperti >=80%, >=70c, atau >10m/s.';
 
   @override
+  String rulePluginTip(String metric, String series) {
+    return 'Pencocok: kunci metrik yang diterbitkan plugin, seperti $metric, atau $series untuk salah satu serinya. Ambang: nilai dengan atau tanpa satuan (>=20, <20%), atau keadaan (=offline, !=online).';
+  }
+
+  @override
   String get pushChannels => 'Saluran notifikasi';
 
   @override
@@ -7259,6 +7264,40 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String get pluginUsage => 'Sumber daya terpakai';
+
+  @override
+  String get pluginUsageCpu => 'Waktu CPU';
+
+  @override
+  String get pluginUsageMemory => 'Memori puncak';
+
+  @override
+  String pluginUsageLongest(String time) {
+    return 'terlama $time';
+  }
+
+  @override
+  String pluginUsageEvery(String background, String focused) {
+    return 'tiap $background, $focused di halaman server';
+  }
+
+  @override
+  String pluginBatchServers(String count) {
+    return 'Di $count server';
+  }
+
+  @override
+  String pluginBatchDone(String done, String total) {
+    return '$done dari $total selesai';
+  }
+
+  @override
+  String pluginBatchFailed(String count) {
+    return '$count gagal';
+  }
 
   @override
   String pluginDiagExitCode(int code) {

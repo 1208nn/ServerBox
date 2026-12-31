@@ -1885,6 +1885,11 @@ class AppLocalizationsJa extends AppLocalizations {
       '指標: cpu / memory / swap / disk / network / temperature。対象: CPU コアは cpu0、memory は used / free / avail、network は rx / tx。disk と temperature では無視されます。しきい値: >=80%、>=70c、>10m/s のように比較演算子と値を指定します。';
 
   @override
+  String rulePluginTip(String metric, String series) {
+    return '対象: プラグインが公開する指標のキー（例: $metric）。1 つの系列だけを指定する場合は $series。しきい値: 単位あり、または単位なしの値（>=20、<20%）、もしくは状態（=offline、!=online）。';
+  }
+
+  @override
   String get pushChannels => '通知チャネル';
 
   @override
@@ -7000,6 +7005,40 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get pluginDiagHostCalls => 'ホスト';
+
+  @override
+  String get pluginUsage => 'リソース使用量';
+
+  @override
+  String get pluginUsageCpu => 'CPU 時間';
+
+  @override
+  String get pluginUsageMemory => '最大メモリ';
+
+  @override
+  String pluginUsageLongest(String time) {
+    return '最長 $time';
+  }
+
+  @override
+  String pluginUsageEvery(String background, String focused) {
+    return '$background ごと、サーバーページ表示中は $focused ごと';
+  }
+
+  @override
+  String pluginBatchServers(String count) {
+    return '$count 台のサーバー';
+  }
+
+  @override
+  String pluginBatchDone(String done, String total) {
+    return '$done/$total 完了';
+  }
+
+  @override
+  String pluginBatchFailed(String count) {
+    return '$count 台が失敗';
+  }
 
   @override
   String pluginDiagExitCode(int code) {

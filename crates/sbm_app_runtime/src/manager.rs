@@ -30,6 +30,7 @@ use crate::package::{
 use crate::probes::{
     ProbeDef, ProbePlan, ProbeResult, ProbeScheduler, RegisteredPluginProbes, validate_probe_defs,
 };
+use crate::profile::Usage;
 use crate::revocation::Revocations;
 use crate::settings::SettingDef;
 use crate::sign::{replaces, same_publisher_key};
@@ -132,7 +133,7 @@ pub enum PluginSource {
     DevDir { dir: PathBuf },
 }
 
-const CACHED_META_SCHEMA_VERSION: u32 = 8;
+const CACHED_META_SCHEMA_VERSION: u32 = 9;
 const CACHED_META_RUNTIME_ABI: &str = concat!(env!("CARGO_PKG_VERSION"), ":wit-app-0.1.0");
 
 /// Cached manifest and export metadata persisted inside `registry.json` so
@@ -2065,6 +2066,7 @@ impl PluginManager {
             entry.approved_permissions = next_approved;
             self.snapshot_of(entry, locale)
         };
+        self.metrics.forget_watches(id);
         self.probe_scheduler
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -2433,6 +2435,8 @@ impl PluginManager {
         }
         if !snapshot.enabled || !snapshot.approved_permissions.iter().any(|p| p == "metrics") {
             self.metrics.remove_plugin(&snapshot.id);
+        } else {
+            self.metrics.forget_watches(&snapshot.id);
         }
         self.probe_scheduler
             .lock()
@@ -2632,6 +2636,8 @@ impl PluginManager {
         }
         if !snapshot.enabled || !snapshot.approved_permissions.iter().any(|p| p == "metrics") {
             self.metrics.remove_plugin(&snapshot.id);
+        } else {
+            self.metrics.forget_watches(&snapshot.id);
         }
         self.probe_scheduler
             .lock()
@@ -2755,6 +2761,8 @@ impl PluginManager {
                 .unwrap_or_else(|e| e.into_inner())
                 .remove_plugin(id);
             self.forget_hook_rate(id);
+        } else {
+            self.metrics.forget_watches(id);
         }
         let _ = self.events.send(PluginEvent::Toggled {
             id: id.to_string(),
@@ -2914,11 +2922,36 @@ impl PluginManager {
         Ok(entry.manifest.settings.clone())
     }
 
+    /// What [id]'s calls used since it was loaded, none before its first, and the
+    /// probes it is known to run.
+    pub fn usage(&self, id: &str) -> Result<(Option<Usage>, Vec<ProbeDef>), ManagerError> {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = st.plugins.get(id).ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
+        Ok((
+            entry.backend.get_loaded().map(|b| b.usage()).filter(|u| u.total().calls > 0),
+            entry.probe_defs.clone().unwrap_or_default(),
+        ))
+    }
+
     /// The commands [id]'s installed version declares.
     pub fn commands(&self, id: &str) -> Result<Vec<CommandDef>, ManagerError> {
         let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let entry = st.plugins.get(id).ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
         Ok(entry.manifest.commands.clone())
+    }
+
+    /// Validates [call] against [id]'s currently enabled manifest without
+    /// invoking the backend.
+    pub fn check_command(&self, id: &str, call: &CommandCall) -> Result<(), CommandFailure> {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = st.plugins.get(id).ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
+        if !entry.enabled || entry.withdrawn || entry.tripped.is_some() {
+            return Err(CommandFailure::Invoke(InvokeFailure::Manager(
+                ManagerError::Disabled(id.to_string()),
+            )));
+        }
+        params_of(&entry.manifest.commands, call)?;
+        Ok(())
     }
 
     /// Parses an agent tool call against [id]'s currently enabled, approved,
@@ -3538,6 +3571,137 @@ impl PluginManager {
                 };
                 let res = backend
                     .invoke_hook(&ev, perms, host, Some(cancel_rx))
+                    .await
+                    .map_err(InvokeFailure::Invoke);
+                (idx, id, identity, discovered, Some(res))
+            });
+        }
+        let mut indexed = Vec::new();
+        while let Some(joined) = join_set.join_next().await {
+            if let Ok((idx, id, identity, discovered, outcome)) = joined {
+                if discovered.is_some() {
+                    self.note_hook_discovery(&id, identity, discovered);
+                }
+                if let Some(res) = outcome {
+                    match &res {
+                        Ok(()) => self.note_outcome(&id, identity, ExportKind::Hook, Ok(())),
+                        Err(InvokeFailure::Invoke(e)) => {
+                            self.note_outcome(&id, identity, ExportKind::Hook, Err(e))
+                        }
+                        Err(InvokeFailure::Manager(_)) => {}
+                    }
+                    indexed.push((idx, id, res));
+                }
+            }
+        }
+        indexed.sort_by_key(|(idx, _, _)| *idx);
+        indexed.into_iter().map(|(_, id, res)| (id, res)).collect()
+    }
+
+    /// Tells each plugin that watches metrics (`watchMetrics`) of those that
+    /// changed on [target_id] since it was last told, at most every
+    /// [`crate::watch::WATCH_MIN_INTERVAL`].
+    pub async fn dispatch_metric_changes<F>(
+        &self,
+        target_id: &str,
+        excluded_ids: Option<&BTreeSet<String>>,
+        mut host_for: F,
+    ) -> Vec<(String, Result<(), InvokeFailure>)>
+    where
+        F: FnMut(&str, &InvocationPolicy, watch::Receiver<bool>) -> Arc<dyn AppHost>,
+    {
+        let kind = HookKind::MetricsChanged;
+        let now = Instant::now();
+        let candidates: Vec<_> = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.plugins
+                .iter()
+                .filter(|(id, p)| {
+                    p.enabled
+                        && !p.withdrawn
+                        && p.tripped.is_none()
+                        && p.has_hooks
+                        && !p.manifest.watch_metrics.is_empty()
+                        && excluded_ids.is_none_or(|ex| !ex.contains(*id))
+                        && match &p.subscribed_hooks {
+                            Some(hooks) => hooks.contains(&kind),
+                            None => p.hook_retry_after.is_none_or(|t| now >= t),
+                        }
+                })
+                .filter_map(|(id, p)| {
+                    let policy = p.policy();
+                    if !kind.allowed(&policy.permissions) {
+                        return None;
+                    }
+                    Some((
+                        id.clone(),
+                        p.call_identity(),
+                        p.backend.clone(),
+                        policy,
+                        p.subscribed_hooks.clone(),
+                        p.scope_cancel.subscribe(),
+                        p.manifest.watch_metrics.clone(),
+                        self.metrics.watch_epoch(id),
+                    ))
+                })
+                .collect()
+        };
+        if candidates.is_empty() {
+            return Vec::new();
+        }
+        let target_id = target_id.to_string();
+        let mut join_set = tokio::task::JoinSet::new();
+        for (idx, (id, identity, lazy_backend, policy, cached, cancel_rx, patterns, watch_epoch)) in
+            candidates.into_iter().enumerate()
+        {
+            if *cancel_rx.borrow() {
+                continue;
+            }
+            let host = host_for(&id, &policy, cancel_rx.clone());
+            let perms = policy.permissions;
+            let metrics = self.metrics.clone();
+            let hook_rate = self.hook_rate.clone();
+            let target = target_id.clone();
+            join_set.spawn(async move {
+                let backend = match Self::resolve_backend(lazy_backend, cancel_rx.clone()).await {
+                    Ok(b) => b,
+                    Err(e) => {
+                        return (idx, id, identity, None, Some(Err(InvokeFailure::Manager(e))));
+                    }
+                };
+                let discovered = if cached.is_none() {
+                    let answer = Self::query_plugin_hooks(&backend, cancel_rx.clone()).await;
+                    let should_run = answer.as_ref().is_ok_and(|list| list.contains(&kind));
+                    if !should_run {
+                        return (idx, id, identity, Some(answer), None);
+                    }
+                    Some(answer)
+                } else {
+                    None
+                };
+                if *cancel_rx.borrow() {
+                    return (idx, id, identity, discovered, None);
+                }
+                let keys = metrics.watched_changes_checked(
+                    &id,
+                    watch_epoch,
+                    &target,
+                    &patterns,
+                    Instant::now(),
+                );
+                if keys.is_empty() || *cancel_rx.borrow() {
+                    return (idx, id, identity, discovered, None);
+                }
+                if !hook_rate
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .allow(&id, kind, Instant::now())
+                {
+                    return (idx, id, identity, discovered, None);
+                }
+                let event = HookEvent::MetricsChanged { server_id: target, keys };
+                let res = backend
+                    .invoke_hook(&event, perms, host, Some(cancel_rx))
                     .await
                     .map_err(InvokeFailure::Invoke);
                 (idx, id, identity, discovered, Some(res))
@@ -4615,7 +4779,7 @@ mod archive_safety_tests {
             ),
             vec!["status"]
         );
-        assert_eq!(CACHED_META_SCHEMA_VERSION, 8);
+        assert_eq!(CACHED_META_SCHEMA_VERSION, 9);
     }
 
     #[test]

@@ -10,15 +10,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/keybinding.dart';
 import 'package:server_box/data/provider/app/keybindings.dart';
+import 'package:server_box/data/provider/plugin/plugin_batch.dart';
 import 'package:server_box/data/provider/plugin/plugin_service.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/src/rust/api/plugin.dart';
 import 'package:server_box/view/agent/plugin_tools.dart';
+import 'package:server_box/view/page/plugin/plugin_batch_sheet.dart';
 import 'package:server_box/view/page/plugin/plugin_command.dart';
 
 import '../helpers/plugin_commands.dart';
 import '../helpers/plugin_hooks.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 const _clean = PluginCommand(
@@ -217,6 +220,77 @@ void main() {
     expect(find.text('Slow'), findsNothing);
   });
 
+  testWidgets('on several servers it is asked once and each answers', (
+    tester,
+  ) async {
+    seedSshServer(id: 'srv-1', name: 'Alpha', host: '10.0.0.1');
+    seedSshServer(id: 'srv-2', name: 'Beta', host: '10.0.0.2');
+    const scan = PluginCommand(
+      id: 'scan',
+      title: 'Scan',
+      contexts: [PluginCommandContext.server],
+      destructive: false,
+      args: [
+        PluginSetting(
+          key: 'text',
+          title: 'Text',
+          required_: true,
+          kind: PluginSettingKind.text(maxLength: 50),
+        ),
+      ],
+    );
+    await pump(tester);
+    unawaited(runPluginCommandAnywhere(context, offered(scan)));
+    await settle(tester);
+    for (final name in ['Alpha', 'Beta']) {
+      await tester.tap(find.text(name));
+      await settle(tester);
+    }
+    await tester.tap(find.text(libL10n.ok));
+    await settle(tester);
+    expect(find.textContaining(l10n.pluginBatchServers('2')), findsOneWidget);
+
+    // Wrong for all of them: said at the field, and none ran it.
+    plugin.problems = const [
+      PluginSettingProblem(key: 'text', error: PluginSettingError.required_),
+    ];
+    await tester.tap(find.text(libL10n.ok));
+    await settle(tester);
+    expect(find.text(l10n.pluginSettingRequired), findsOneWidget);
+    expect(plugin.ran, isEmpty);
+
+    plugin.problems = const [];
+    plugin.answer = (_) async => plugin.ran.last.$4 == 'srv-1'
+        ? const PluginCommandAnswer.done(text: 'Clean')
+        : throw const PluginBridgeError.appError(code: 'internal', message: 'no');
+    await tester.enterText(find.byType(TextField), 'x');
+    await tester.tap(find.text(libL10n.ok));
+    await settle(tester);
+    expect(plugin.ran.map((r) => (r.$1, r.$3['text'], r.$4)), [
+      ('scan', 'x', 'srv-1'),
+      ('scan', 'x', 'srv-2'),
+    ]);
+    expect(find.text('Clean'), findsOneWidget);
+    expect(find.text('internal: no'), findsOneWidget);
+    expect(
+      find.text(
+        '${l10n.pluginBatchDone('1', '2')} · ${l10n.pluginBatchFailed('1')}',
+      ),
+      findsOneWidget,
+    );
+
+    // Only the one that failed runs again.
+    plugin.answer = (_) async => const PluginCommandAnswer.done();
+    await tester.tap(find.text(l10n.snippetBatchRetryFailed));
+    await settle(tester);
+    expect(plugin.ran.skip(2).map((r) => r.$4), ['srv-2']);
+    expect(find.text(l10n.pluginBatchDone('2', '2')), findsOneWidget);
+    expect(find.text(l10n.snippetBatchRetryFailed), findsNothing);
+    await tester.tap(find.text(libL10n.ok));
+    await settle(tester);
+    expect(find.text('Alpha'), findsNothing);
+  });
+
   testWidgets('the palette finds a command by its plugin', (tester) async {
     await pump(tester);
     unawaited(showPluginPalette(context));
@@ -302,5 +376,34 @@ void main() {
       ).pluginChord('Mod+Shift+N'),
       isNull,
     );
+  });
+
+  testWidgets('batchReport reports running entries as running, not success', (
+    tester,
+  ) async {
+    await pump(tester);
+    final gate = Completer<PluginCommandAnswer>();
+    final batch = PluginBatch(
+      servers: [
+        sshServerFixture(id: 's1', name: 'Alpha').spi,
+        sshServerFixture(id: 's2', name: 'Beta').spi,
+      ],
+      createCancelHandle: plugin.createCancelHandle,
+      runOn: (spi, _) => spi.id == 's1'
+          ? gate.future
+          : Future.value(const PluginCommandAnswer.done()),
+    );
+    addTearDown(batch.dispose);
+    final runFuture = batch.run();
+    await tester.pump();
+    expect(batch.entries[0].status, PluginBatchStatus.running);
+    expect(batch.entries[1].status, PluginBatchStatus.done);
+    final report = batchReport(batch);
+    expect(report, contains('Alpha: ${libL10n.running}'));
+    expect(report, contains('Beta: ${libL10n.success}'));
+    expect(report, isNot(contains('Alpha: ${libL10n.success}')));
+    gate.complete(const PluginCommandAnswer.done(text: 'OK'));
+    await runFuture;
+    expect(batch.isRunning, isFalse);
   });
 }

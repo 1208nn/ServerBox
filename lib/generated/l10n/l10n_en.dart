@@ -1979,6 +1979,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Metric: cpu / memory / swap / disk / network / temperature. Matcher: cpu0 for one core, used / free / avail for memory, rx / tx for network; disk and temperature ignore it. Threshold: a comparator and a value, such as >=80%, >=70c or >10m/s.';
 
   @override
+  String rulePluginTip(String metric, String series) {
+    return 'Matcher: the key of a metric a plugin publishes, such as $metric, or $series for one series of it. Threshold: a value with or without a unit (>=20, <20%), or a state (=offline, !=online).';
+  }
+
+  @override
   String get pushChannels => 'Notification channels';
 
   @override
@@ -7279,6 +7284,40 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String get pluginUsage => 'Resources used';
+
+  @override
+  String get pluginUsageCpu => 'CPU time';
+
+  @override
+  String get pluginUsageMemory => 'Peak memory';
+
+  @override
+  String pluginUsageLongest(String time) {
+    return 'longest $time';
+  }
+
+  @override
+  String pluginUsageEvery(String background, String focused) {
+    return 'every $background, $focused on the server\'s page';
+  }
+
+  @override
+  String pluginBatchServers(String count) {
+    return 'On $count servers';
+  }
+
+  @override
+  String pluginBatchDone(String done, String total) {
+    return '$done of $total done';
+  }
+
+  @override
+  String pluginBatchFailed(String count) {
+    return '$count failed';
+  }
 
   @override
   String pluginDiagExitCode(int code) {

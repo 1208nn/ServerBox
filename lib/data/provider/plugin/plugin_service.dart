@@ -1127,6 +1127,17 @@ final class PluginService implements PluginDownloadClient {
     ),
   );
 
+  /// What is wrong with [args] for [command] of [pluginId] on a server; nothing is
+  /// run.
+  Future<List<ffi.PluginSettingProblem>> checkCommand(
+    String pluginId,
+    String command,
+    Map<String, Object?> args,
+  ) async {
+    if (!_initialized) await init();
+    return _ffi.checkCommand(pluginId, command, jsonEncode(args));
+  }
+
   /// Runs [command] of [pluginId] as an agent's [arguments], a JSON object, ask;
   /// what it answers. Atomically validates `agent: true`, permissions, and
   /// optional generation/digest in Rust under one registration snapshot, and
@@ -1430,6 +1441,12 @@ final class PluginService implements PluginDownloadClient {
     }
   }
 
+  /// What plugin [id]'s calls used since it was loaded; none before its first.
+  Future<ffi.PluginUsage?> usageOf(String id) async {
+    if (!_initialized) await init();
+    return _ffi.usage(id);
+  }
+
   /// Asks the plugins allowed on [serverId] that guard [action] whether it may be
   /// done there; those that object. Runs unattended with per-plugin shared
   /// cancellation deadlines bounded by each guard's declared `timeoutMs` so a
@@ -1499,6 +1516,45 @@ final class PluginService implements PluginDownloadClient {
     }
   }
 
+  /// Tells the plugins allowed on [serverId] that watch metrics of those that
+  /// changed there.
+  Future<void> tellMetricChanges({
+    required ProviderContainer container,
+    required String serverId,
+  }) async {
+    if (!_initialized) await init();
+    final denied = _deniedPluginsFor(serverId);
+    try {
+      await _ffi.tellMetricChanges(
+        _whileConnected(container, serverId),
+        targetId: serverId,
+        excludedPlugins: denied.isEmpty ? null : denied,
+        locale: resolveHostLocale(null),
+      );
+    } finally {
+      _syncMetricRevision(container, serverId);
+    }
+  }
+
+  /// Answers what a plugin asks of [serverId], commands only while it is
+  /// connected: one would dial.
+  Future<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
+  _whileConnected(ProviderContainer container, String serverId) =>
+      (pluginId, call) async {
+        if (_runsCommand(call) && !_isConnected(container, serverId)) {
+          return const ffi.PluginHostReply.unavailable(
+            detail: 'serverNotConnected',
+          );
+        }
+        return handleHostCall(
+          container: container,
+          pluginId: pluginId,
+          serverId: serverId,
+          call: call,
+          unattended: true,
+        );
+      };
+
   /// Guards run right before an active user or MCP action on [serverId], where
   /// command execution may connect via `ensureExec`/Monitor without status
   /// polling having advanced `ServerConn` yet.
@@ -1516,7 +1572,6 @@ final class PluginService implements PluginDownloadClient {
       return false;
     }
   }
-
   static bool _isConnected(ProviderContainer container, String serverId) {
     try {
       if (serverId == LocalDevice.id) return LocalDevice.isOffered;

@@ -45,6 +45,7 @@ use serde::{Deserialize, Serialize};
 use sbm_app_runtime::breaker::Tripped;
 use sbm_app_runtime::hooks::{HookEvent, VersionChange};
 use sbm_app_runtime::revocation::Revocations;
+use sbm_app_runtime::watch::validate_watch;
 use sha2::{Digest, Sha256};
 
 use crate::apps::Apps;
@@ -184,6 +185,9 @@ pub fn check_manifest(m: &Manifest, first_party: bool) -> Result<(), Refusal> {
     }
     if sbm_app_runtime::commands::validate_commands(&m.commands).is_err() || (m.kind == "web" && !m.commands.is_empty()) {
         return Err(refused("invalidCommands"));
+    }
+    if validate_watch(&m.watch_metrics, &m.permissions).is_err() || (m.kind == "web" && !m.watch_metrics.is_empty()) {
+        return Err(refused("invalidWatchMetrics"));
     }
     if m.guards.as_ref().is_some_and(|g| m.kind == "web" || g.validate(&m.permissions).is_err()) {
         return Err(refused("invalidGuards"));
@@ -349,9 +353,21 @@ pub fn read_package(bytes: &[u8]) -> Result<Package, Refusal> {
     Ok(Package { manifest, files, sha256, signed_by, publisher_key })
 }
 
-/// Evicts compiled backend cache for [sha] only if no installed app still
-/// references that `backend.wasm` digest.
-async fn forget_if_unused(state: &AppState, sha: &str) {
+/// Evicts resident backend cell for `(app_id, sha)` if [app_id] no longer
+/// references [sha], and evicts shared `.cwasm`/spec caches for [sha] only if
+/// no installed app still references that `backend.wasm` digest.
+async fn forget_if_unused(state: &AppState, app_id: &str, sha: &str) {
+    let app_uses: bool = sqlx::query_scalar(
+        "SELECT COUNT(*) > 0 FROM desk_app_file WHERE app_id = ? AND path = 'backend.wasm' AND sha256 = ?",
+    )
+    .bind(app_id)
+    .bind(sha)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(true);
+    if !app_uses {
+        state.apps.forget_app_backend(app_id, Some(sha));
+    }
     let still_used: bool = sqlx::query_scalar(
         "SELECT COUNT(*) > 0 FROM desk_app_file WHERE path = 'backend.wasm' AND sha256 = ?",
     )
@@ -1025,13 +1041,13 @@ async fn roll_back(
             let blobs_c = blobs.clone();
             let sha_c = wasm_sha.clone();
             let backend = apps
-                .backend(wasm_sha, move || blobs_c.read_blocking(&sha_c).ok().flatten())
+                .backend(id, wasm_sha, move || blobs_c.read_blocking(&sha_c).ok().flatten())
                 .await
                 .map_err(|e| PutError::InvalidBackend(e.to_string()))?;
             pre_compiled_sha = Some(wasm_sha.clone());
             let missing = backend.missing_permissions(&asked.permissions);
             if !missing.is_empty() {
-                forget_if_unused(state, wasm_sha).await;
+                forget_if_unused(state, id, wasm_sha).await;
                 return Err(PutError::InvalidBackend(format!(
                     "missing permissions required by component imports: {}",
                     missing.join(", ")
@@ -1184,19 +1200,19 @@ async fn roll_back(
             Ok(Some(res)) => return Ok(Some(res)),
             Ok(None) => {
                 if let Some(sha) = pre_compiled_sha {
-                    forget_if_unused(state, &sha).await;
+                    forget_if_unused(state, id, &sha).await;
                 }
                 return Ok(None);
             }
             Err(Some(e)) => {
                 if let Some(sha) = pre_compiled_sha {
-                    forget_if_unused(state, &sha).await;
+                    forget_if_unused(state, id, &sha).await;
                 }
                 return Err(e);
             }
             Err(None) => {
                 if let Some(sha) = pre_compiled_sha {
-                    forget_if_unused(state, &sha).await;
+                    forget_if_unused(state, id, &sha).await;
                 }
             }
         }
@@ -1406,7 +1422,7 @@ async fn hold_to_revocations(state: &AppState) -> sqlx::Result<()> {
 async fn replaced(state: &AppState, app: &Installed, backend: Option<String>) -> u64 {
     check_revoked(state).await;
     if let Some(sha) = backend {
-        forget_if_unused(state, &sha).await;
+        forget_if_unused(state, &app.id, &sha).await;
     }
     if !app.approved_permissions.as_deref().is_some_and(|p| p.iter().any(|x| x == "metrics")) {
         state.apps.remove_plugin_metrics(&app.id);
@@ -1452,11 +1468,12 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
         let mut db = state.db.acquire().await?;
         admit(&mut db, &state.apps, &package.manifest.id(), package.origin()).await?;
     }
-    let before = backend_sha(&state.db, &package.manifest.id()).await;
+    let app_id = package.manifest.id();
+    let before = backend_sha(&state.db, &app_id).await;
     // Compiled now (and kept once stored): a backend that is not a component of the
     // agent's world is refused here rather than at its first call.
     if let (Some(sha), Some(bytes)) = (backend_sha_of(package), package.files.get("backend.wasm").cloned()) {
-        match state.apps.backend(&sha, move || Some(bytes)).await {
+        match state.apps.backend(&app_id, &sha, move || Some(bytes)).await {
             Err(e) => return Err(PutError::InvalidBackend(e.to_string())),
             Ok(backend) => {
                 let missing = backend.missing_permissions(&package.manifest.permissions);
@@ -1464,7 +1481,7 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
                 let unanswered = backend.check_exports(&package.manifest);
                 if !missing.is_empty() || no_ui || unanswered.is_err() {
                     if before.as_deref() != Some(sha.as_str()) {
-                        forget_if_unused(state, &sha).await;
+                        forget_if_unused(state, &app_id, &sha).await;
                     }
                     if !missing.is_empty() {
                         return Err(PutError::InvalidBackend(format!(
@@ -1497,14 +1514,14 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
         }
         Ok(None) => {
             if let Some(sha) = backend_sha_of(package).filter(|sha| before.as_deref() != Some(sha)) {
-                forget_if_unused(state, &sha).await;
+                forget_if_unused(state, &app_id, &sha).await;
             }
             Ok(None)
         }
         Err(e) => {
             // Not stored: drop its compiled backend only if no other app references it.
             if let Some(sha) = backend_sha_of(package).filter(|sha| before.as_deref() != Some(sha)) {
-                forget_if_unused(state, &sha).await;
+                forget_if_unused(state, &app_id, &sha).await;
             }
             Err(e)
         }
@@ -2147,6 +2164,37 @@ pub async fn approve(
     }
 }
 
+/// A probe the agent runs for an app on its own.
+#[derive(Serialize)]
+struct ProbeCadence {
+    id: String,
+    /// While someone watches the machine, and otherwise.
+    focused_secs: u64,
+    background_secs: u64,
+}
+
+/// What an app's backend used since it was loaded (`usage` null before its first
+/// call), and how often it is run for its probes.
+pub async fn usage(req: HttpRequest, id: web::types::Path<String>, state: Arc<AppState>) -> Result<HttpResponse, WebError> {
+    require!(authz::jwt_caller(&req, &state).await);
+    match load(&state.db, &id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return Ok(not_found()),
+        Err(e) => return Ok(super::respond::internal(&e)),
+    }
+    let sha = backend_sha(&state.db, &id).await.unwrap_or_default();
+    let probes = state.apps.probe_specs.locked().get(&sha).cloned().unwrap_or_default();
+    let probes: Vec<_> = probes
+        .into_iter()
+        .filter_map(|p| {
+            let secs = |focused| p.tier.interval_ms(focused).map(|ms| ms / 1000);
+            Some(ProbeCadence { focused_secs: secs(true)?, background_secs: secs(false)?, id: p.id })
+        })
+        .collect();
+    let usage = state.apps.usage(&id, &sha).map(|u| serde_json::json!({ "since_secs": u.loaded_secs, "peak_memory": u.peak_memory, "total": u.total() }));
+    Ok(HttpResponse::Ok().json(&serde_json::json!({ "usage": usage, "probes": probes })))
+}
+
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct RollbackRequest {
@@ -2372,7 +2420,7 @@ pub async fn remove(
             check_revoked(&state).await;
             state.blobs.collect_soon(&state.db);
             if let Some(sha) = backend {
-                forget_if_unused(&state, &sha).await;
+                forget_if_unused(&state, &id, &sha).await;
             }
             // Its job ends before its folder and published metrics go so a
             // finishing job cannot repopulate orphaned metric series.
@@ -2574,6 +2622,7 @@ mod tests {
             http_allow: Vec::new(),
             settings: Vec::new(),
             commands: Vec::new(),
+            watch_metrics: Vec::new(),
             guards: None,
             dependencies: Vec::new(),
         }

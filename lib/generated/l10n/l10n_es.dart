@@ -2003,6 +2003,11 @@ class AppLocalizationsEs extends AppLocalizations {
       'Métrica: cpu / memory / swap / disk / network / temperature. Coincidencia: cpu0 para un núcleo, used / free / avail para memoria y rx / tx para red; disk y temperature ignoran este campo. Umbral: un comparador y un valor, como >=80%, >=70c o >10m/s.';
 
   @override
+  String rulePluginTip(String metric, String series) {
+    return 'Coincidencia: la clave de una métrica que publica un plugin, como $metric, o $series para una de sus series. Umbral: un valor con o sin unidad (>=20, <20%) o un estado (=offline, !=online).';
+  }
+
+  @override
   String get pushChannels => 'Canales de notificación';
 
   @override
@@ -7373,6 +7378,40 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String get pluginUsage => 'Recursos usados';
+
+  @override
+  String get pluginUsageCpu => 'Tiempo de CPU';
+
+  @override
+  String get pluginUsageMemory => 'Pico de memoria';
+
+  @override
+  String pluginUsageLongest(String time) {
+    return 'máx. $time';
+  }
+
+  @override
+  String pluginUsageEvery(String background, String focused) {
+    return 'cada $background, cada $focused en la página del servidor';
+  }
+
+  @override
+  String pluginBatchServers(String count) {
+    return 'En $count servidores';
+  }
+
+  @override
+  String pluginBatchDone(String done, String total) {
+    return '$done de $total listos';
+  }
+
+  @override
+  String pluginBatchFailed(String count) {
+    return '$count con error';
+  }
 
   @override
   String pluginDiagExitCode(int code) {

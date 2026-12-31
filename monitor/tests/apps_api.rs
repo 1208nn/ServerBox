@@ -15,6 +15,7 @@ use ntex::web::test::{self as web_test, TestServer};
 use ntex::web::{self, App};
 use serde_json::json;
 use sbm_app_runtime::guards::{GuardedAction, PowerAction, TargetAction};
+use sbm_app_runtime::metrics::{MetricSample, MetricValue};
 use sha2::{Digest, Sha256};
 use server_box_monitor::api::{app_backend, app_settings, apps, fs};
 use server_box_monitor::api::auth::generate_token;
@@ -67,6 +68,7 @@ async fn server_and_state(db: sqlx::SqlitePool) -> (TestServer, Arc<AppState>) {
                     .service(web::resource("/apps/{id}").route(web::delete().to(apps::remove)))
                     .service(web::resource("/apps/{id}/approval").route(web::put().to(apps::approve)))
                     .service(web::resource("/apps/{id}/rollback").route(web::post().to(apps::rollback)))
+                    .service(web::resource("/apps/{id}/usage").route(web::get().to(apps::usage)))
                     .service(web::resource("/apps/{id}/agent").route(web::put().to(apps::allow_agent)))
                     .service(web::resource("/apps/{id}/commands/{command}").route(web::post().to(app_backend::command)))
                     .service(
@@ -447,6 +449,46 @@ async fn a_backend_answers_typed_calls_in_json() {
     // The app's own error, by gRPC's code.
     let r = call_fn(&srv, "refuse", json!(null)).await;
     assert_eq!((r.status, r.json.clone()), (409, json!({ "error": "failedPrecondition", "message": "notScanned" })));
+}
+
+#[ntex::test]
+async fn what_an_apps_calls_used_is_told() {
+    let srv = server().await;
+    let usage = async || call(&srv, true, Method::GET, "/api/v1/apps/acme.notes/usage", None).await;
+    assert_eq!(usage().await.status, 404);
+    installed_backend(&srv, &[]).await;
+    call_fn(&srv, "refuse", json!(null)).await;
+    let shown = usage().await.json;
+    let total = &shown["usage"]["total"];
+    assert_eq!((&total["unanswered"], &shown["probes"]), (&json!(0), &json!([])));
+    // With the hook that told it of its approval, which may be on its way.
+    for more in [&total["calls"], &total["cpu_us"], &shown["usage"]["peak_memory"]] {
+        assert!(more.as_u64().unwrap() > 0, "{shown}");
+    }
+    // Another app sharing the exact same `backend.wasm` keeps isolated usage
+    // counters and reports `null` before its first call.
+    let mut other_manifest = manifest(PROBE_REQUIRED_PERMS);
+    (other_manifest["name"], other_manifest["kind"], other_manifest["api"]) =
+        (json!("other"), json!("wasm"), json!(2));
+    let other_pkg = package(&[
+        ("manifest.json", other_manifest.to_string().into_bytes()),
+        ("ui/index.html", b"x".to_vec()),
+        ("backend.wasm", probe()),
+    ]);
+    assert_eq!(install(&srv, other_pkg).await.status, 200);
+    let other_usage = call(&srv, true, Method::GET, "/api/v1/apps/acme.other/usage", None).await;
+    assert_eq!(other_usage.status, 200);
+    assert_eq!(other_usage.json["usage"], json!(null));
+    // Removing `acme.other` must not evict `acme.notes`'s isolated backend or usage.
+    let del_body = json!({ "current_password": common::PASSWORD }).to_string().into_bytes();
+    assert_eq!(
+        call(&srv, true, Method::DELETE, "/api/v1/apps/acme.other", Some((del_body, "application/json"))).await.status,
+        204
+    );
+    let after_del = usage().await.json;
+    assert!(after_del["usage"]["total"]["calls"].as_u64().unwrap() > 0, "{after_del}");
+    assert_eq!(call_fn(&srv, "refuse", json!(null)).await.status, 409);
+    assert_eq!(call(&srv, false, Method::GET, "/api/v1/apps/acme.notes/usage", None).await.status, 401);
 }
 
 #[ntex::test]
@@ -1043,6 +1085,43 @@ async fn an_agent_runs_the_commands_the_owner_allows() {
     allow(&[], common::PASSWORD).await;
     assert_eq!(offered().await, Vec::<String>::new());
     assert!(run(json!({})).await.is_err());
+}
+
+#[ntex::test]
+async fn an_app_that_watches_metrics_is_told_what_changed() {
+    let (srv, state) = server_and_state(common::database().await).await;
+    let mut perms = PROBE_REQUIRED_PERMS.to_vec();
+    let watching = |perms: &[&str], patterns: &[&str]| {
+        let mut m = manifest(perms);
+        (m["kind"], m["api"], m["watchMetrics"]) = (json!("wasm"), json!(2), json!(patterns));
+        package(&[("manifest.json", m.to_string().into_bytes()), ("ui/index.html", b"x".to_vec()), ("backend.wasm", probe())])
+    };
+    let patterns = ["plugin.acme.ups.*", "plugin.acme.notes.*", "core.x"];
+    assert_eq!(install(&srv, watching(&perms, &patterns)).await.json["error"], "invalidWatchMetrics");
+    perms.push("status");
+    install(&srv, watching(&perms, &patterns)).await;
+    approve(&srv, &perms, common::PASSWORD).await;
+
+    let publish = |plugin: &str, key: &str, value: f64| {
+        let sample = MetricSample { key: key.into(), labels: vec![], value: MetricValue::Gauge(value), ts_ms: 0, unit: None };
+        state.apps.metrics.publish_plugin("local", plugin, vec![sample]).unwrap();
+    };
+    publish("acme.ups", "plugin.acme.ups.charge", 80.0);
+    publish("acme.other", "plugin.acme.other.x", 1.0);
+    // Its own: it knows of those.
+    publish("acme.notes", "plugin.acme.notes.x", 1.0);
+    let change = r#"HookEvent::MetricsChanged(MetricsChange { server-id: "local", keys: ["plugin.acme.ups.charge"] })"#;
+    let changes = async || told(&srv).await.into_iter().filter(|e| e.contains("MetricsChange")).collect::<Vec<_>>();
+    let now = std::time::Instant::now();
+    hooks::tell_metric_changes(&state, now).await;
+    assert_eq!(changes().await, [change]);
+
+    let later = now + sbm_app_runtime::watch::WATCH_MIN_INTERVAL;
+    hooks::tell_metric_changes(&state, later).await;
+    assert_eq!(changes().await, Vec::<String>::new());
+    publish("acme.ups", "plugin.acme.ups.charge", 79.0);
+    hooks::tell_metric_changes(&state, later).await;
+    assert_eq!(changes().await, [change]);
 }
 
 #[ntex::test]

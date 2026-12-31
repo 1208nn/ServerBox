@@ -323,6 +323,9 @@ final pluginHookDispatcherProvider = Provider<PluginHookDispatcher>((ref) {
           only: only,
           excludedPlugins: excludedPlugins,
         ),
+    tellMetricChanges: ({required container, required serverId}) => container
+        .read(pluginServiceProvider)
+        .tellMetricChanges(container: container, serverId: serverId),
   );
   ref.onDispose(dispatcher.dispose);
   return dispatcher;
