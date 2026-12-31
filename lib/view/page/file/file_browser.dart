@@ -66,6 +66,7 @@ class FileBrowserArgs {
     this.refOf,
     this.labelOf,
     this.onOpenFile,
+    this.deletionRefusal,
     this.refreshOnResume = false,
     this.watchDirectory,
   });
@@ -150,6 +151,9 @@ class FileBrowserArgs {
     String fullPath,
   )?
   onOpenFile;
+
+  /// Asked before [paths] are deleted: why they may not be, null when they may.
+  final Future<String?> Function(List<String> paths)? deletionRefusal;
 
   /// Re-lists the current directory when the app returns to the foreground.
   final bool refreshOnResume;
@@ -651,6 +655,8 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
     if (confirmed != true || !mounted) return;
     final recursive = alwaysRecursive || checkedRecursive;
 
+    if (await _deletionRefused([for (final (_, full) in targets) full])) return;
+
     // Not `_run`: it treats a failure as "nothing happened" and skips the
     // reload, which is right for one operation and wrong for a batch. A refusal
     // part way through leaves the earlier ones deleted, so the listing is stale
@@ -732,9 +738,28 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
     );
     if (confirmed != true || !mounted) return;
     final recursive = alwaysRecursive || checkedRecursive;
+    if (await _deletionRefused([full])) return;
     await _run(
       () => backend.remove(full, recursive: entry.isDir && recursive),
     );
+  }
+
+  /// Asks plugin guards before deleting [paths], showing any refusal. Returns
+  /// `true` when deletion must not proceed (including if the page unmounted).
+  Future<bool> _deletionRefused(List<String> paths) async {
+    final ask = widget.args.deletionRefusal;
+    if (ask == null) return false;
+    _busy.value = true;
+    final String? refusal;
+    try {
+      refusal = await ask(paths);
+    } finally {
+      if (mounted) _busy.value = false;
+    }
+    if (!mounted) return true;
+    if (refusal == null) return false;
+    await context.showSheet(title: libL10n.error, child: Text(refusal));
+    return true;
   }
 
   // -------------------------------------------------------------------- build

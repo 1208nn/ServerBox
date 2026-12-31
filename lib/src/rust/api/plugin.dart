@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'plugin.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `app_http_client`, `fan_out_and_parse`, `field_of`, `get_manager`, `host_setting`, `host_store_clear_bucket`, `host_store_delete`, `host_store_get`, `host_store_list`, `host_store_set`, `host_store_usage`, `invoke_inner`, `map_reqwest_err`, `of`, `replace_with`, `reply_err`, `run_local_probe_cmd`, `setting_values`, `shared_metrics`, `slot_lock`, `wait_cancel_signal`
+// These functions are ignored because they are not marked as `pub`: `app_http_client`, `fan_out_and_parse`, `field_of`, `get_manager`, `host_setting`, `host_store_clear_bucket`, `host_store_delete`, `host_store_get`, `host_store_list`, `host_store_set`, `host_store_usage`, `invoke_inner`, `map_reqwest_err`, `of`, `parse_guard_info`, `replace_with`, `reply_err`, `run_local_probe_cmd`, `setting_values`, `shared_metrics`, `slot_lock`, `unattended_bridge`, `wait_cancel_signal`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppPolicyDnsResolver`, `DartHostBridge`, `ProbeParseHost`, `RuntimeSlot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_allow`, `exec_argv`, `exec_root_stdin`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_allow`, `http_fetch`, `http_fetch`, `job_line`, `job_run_root`, `job_run`, `locale`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `resolve`, `schedule_list`, `schedule_run_now`, `schedule_set`, `setting`, `setting`, `settings`, `settings`, `store_clear_bucket`, `store_clear_bucket`, `store_delete`, `store_delete`, `store_get`, `store_get`, `store_list`, `store_list`, `store_set`, `store_set`, `store_usage`, `store_usage`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_allow`, `exec_argv`, `exec_root_stdin`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_allow`, `http_fetch`, `http_fetch`, `job_line`, `job_run_root`, `job_run`, `locale`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `resolve`, `schedule_list`, `schedule_run_now`, `schedule_set`, `setting`, `setting`, `settings`, `settings`, `store_clear_bucket`, `store_clear_bucket`, `store_delete`, `store_delete`, `store_get`, `store_get`, `store_list`, `store_list`, `store_set`, `store_set`, `store_usage`, `store_usage`
 
 /// Allocates a fresh cancellation token for [`plugin_invoke_cancellable`].
 PluginCancelToken pluginCancelToken() =>
@@ -84,6 +84,7 @@ Future<PluginInfo> pluginMountDevDir({
   List<String>? reviewedPermissions,
   List<String>? reviewedExecAllow,
   List<String>? reviewedHttpAllow,
+  PluginGuardInfo? reviewedGuards,
 }) => RustLib.instance.api.crateApiPluginPluginMountDevDir(
   dir: dir,
   locale: locale,
@@ -91,6 +92,7 @@ Future<PluginInfo> pluginMountDevDir({
   reviewedPermissions: reviewedPermissions,
   reviewedExecAllow: reviewedExecAllow,
   reviewedHttpAllow: reviewedHttpAllow,
+  reviewedGuards: reviewedGuards,
 );
 
 /// Atomically reloads [id] from disk; keeps the previous generation active if
@@ -117,20 +119,26 @@ Future<PluginInfo> pluginRollback({
   expectedVersion: expectedVersion,
 );
 
-/// Explicitly approves permissions for [id], rejecting if the manifest changed
-/// since [expected_permissions] was reviewed by the user.
+/// Explicitly approves permissions for [id], rejecting if the manifest or
+/// installed instance changed since the user reviewed it.
 Future<PluginInfo> pluginApprovePermissions({
   required String id,
   required String locale,
   List<String>? expectedPermissions,
   List<String>? expectedExecAllow,
   List<String>? expectedHttpAllow,
+  BigInt? expectedGeneration,
+  String? expectedWasmDigest,
+  PluginGuardInfo? expectedGuards,
 }) => RustLib.instance.api.crateApiPluginPluginApprovePermissions(
   id: id,
   locale: locale,
   expectedPermissions: expectedPermissions,
   expectedExecAllow: expectedExecAllow,
   expectedHttpAllow: expectedHttpAllow,
+  expectedGeneration: expectedGeneration,
+  expectedWasmDigest: expectedWasmDigest,
+  expectedGuards: expectedGuards,
 );
 
 Future<void> pluginSetEnabled({
@@ -283,6 +291,22 @@ Future<List<String>> pluginDispatchHook({
 }) => RustLib.instance.api.crateApiPluginPluginDispatchHook(
   event: event,
   only: only,
+  targetId: targetId,
+  excludedPlugins: excludedPlugins,
+  locale: locale,
+  hostCall: hostCall,
+);
+
+/// Asks the plugins that guard [action] whether it may be done to server
+/// [target_id]; those that object. The rest is as for [`plugin_dispatch_hook`].
+Future<List<PluginObjection>> pluginGuard({
+  required PluginGuardedAction action,
+  required String targetId,
+  List<String>? excludedPlugins,
+  required String locale,
+  required FutureOr<PluginHostReply> Function(String, PluginHostCall) hostCall,
+}) => RustLib.instance.api.crateApiPluginPluginGuard(
+  action: action,
   targetId: targetId,
   excludedPlugins: excludedPlugins,
   locale: locale,
@@ -749,7 +773,7 @@ class PluginExpectedInstall {
           wasmDigest == other.wasmDigest;
 }
 
-enum PluginExportKind { api, job, ui, hook, probe, background, command }
+enum PluginExportKind { api, job, ui, hook, probe, background, command, guard }
 
 /// How a plugin's calls kept ending.
 enum PluginFaultKind {
@@ -761,6 +785,55 @@ enum PluginFaultKind {
 
   /// It did not finish in time.
   timeout,
+}
+
+/// Pre-action guard metadata declared in `manifest.json`.
+class PluginGuardInfo {
+  /// Guarded action kinds (`container`, `power`, `file-delete`, `stack`).
+  final List<String> actions;
+
+  /// True when `onFailure == "deny"` (fail-closed on timeout/error).
+  final bool failClosed;
+
+  /// Per-call guard deadline in milliseconds.
+  final int timeoutMs;
+
+  const PluginGuardInfo({
+    required this.actions,
+    required this.failClosed,
+    required this.timeoutMs,
+  });
+
+  @override
+  int get hashCode =>
+      actions.hashCode ^ failClosed.hashCode ^ timeoutMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginGuardInfo &&
+          runtimeType == other.runtimeType &&
+          actions == other.actions &&
+          failClosed == other.failClosed &&
+          timeoutMs == other.timeoutMs;
+}
+
+@freezed
+sealed class PluginGuardedAction with _$PluginGuardedAction {
+  const PluginGuardedAction._();
+
+  /// [action] as `sbm_parser::container::ContainerAction` names it, on the
+  /// container or image [target]; empty for one about all of them.
+  const factory PluginGuardedAction.container({
+    required String target,
+    required String action,
+  }) = PluginGuardedAction_Container;
+  const factory PluginGuardedAction.power({required PluginPowerAction action}) =
+      PluginGuardedAction_Power;
+
+  /// The paths deleted, a folder with what is in it.
+  const factory PluginGuardedAction.fileDelete({required List<String> paths}) =
+      PluginGuardedAction_FileDelete;
 }
 
 @freezed
@@ -1014,6 +1087,9 @@ class PluginInfo {
 
   /// What it offers to run ([`plugin_run_command`]).
   final List<PluginCommand> commands;
+
+  /// Pre-action guard metadata when declared in `manifest.json`.
+  final PluginGuardInfo? guards;
   final bool hasDependencies;
   final List<PluginMethodInfo> methods;
   final String sourcePath;
@@ -1051,6 +1127,7 @@ class PluginInfo {
     required this.hasWebUi,
     required this.hasSettings,
     required this.commands,
+    this.guards,
     required this.hasDependencies,
     required this.methods,
     required this.sourcePath,
@@ -1090,6 +1167,7 @@ class PluginInfo {
       hasWebUi.hashCode ^
       hasSettings.hashCode ^
       commands.hashCode ^
+      guards.hashCode ^
       hasDependencies.hashCode ^
       methods.hashCode ^
       sourcePath.hashCode;
@@ -1131,6 +1209,7 @@ class PluginInfo {
           hasWebUi == other.hasWebUi &&
           hasSettings == other.hasSettings &&
           commands == other.commands &&
+          guards == other.guards &&
           hasDependencies == other.hasDependencies &&
           methods == other.methods &&
           sourcePath == other.sourcePath;
@@ -1264,6 +1343,32 @@ sealed class PluginMetricValue with _$PluginMetricValue {
       PluginMetricValue_State;
 }
 
+/// A plugin that does not let an action be done.
+class PluginObjection {
+  final String id;
+  final String title;
+
+  /// In the plugin's words, empty when it gave none; none when it did not
+  /// answer and is set to refuse then.
+  final String? reason;
+
+  const PluginObjection({required this.id, required this.title, this.reason});
+
+  @override
+  int get hashCode => id.hashCode ^ title.hashCode ^ reason.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginObjection &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          title == other.title &&
+          reason == other.reason;
+}
+
+enum PluginPowerAction { shutdown, reboot, suspend }
+
 class PluginPreview {
   final String id;
   final String version;
@@ -1283,6 +1388,9 @@ class PluginPreview {
 
   /// Fingerprint of the publisher's own key, when it signed the package.
   final String? publisherKey;
+
+  /// Pre-action guard metadata when declared in `manifest.json`.
+  final PluginGuardInfo? guards;
   final bool hasWebUi;
 
   const PluginPreview({
@@ -1302,6 +1410,7 @@ class PluginPreview {
     this.cardSlot,
     this.signer,
     this.publisherKey,
+    this.guards,
     required this.hasWebUi,
   });
 
@@ -1323,6 +1432,7 @@ class PluginPreview {
       cardSlot.hashCode ^
       signer.hashCode ^
       publisherKey.hashCode ^
+      guards.hashCode ^
       hasWebUi.hashCode;
 
   @override
@@ -1346,6 +1456,7 @@ class PluginPreview {
           cardSlot == other.cardSlot &&
           signer == other.signer &&
           publisherKey == other.publisherKey &&
+          guards == other.guards &&
           hasWebUi == other.hasWebUi;
 }
 

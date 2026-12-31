@@ -96,6 +96,7 @@ import type {
   MonitorBackupView,
 } from '../types'
 import { isSecureAgentUrl } from './agentUrl'
+import { guardedText } from './guard'
 import { CLIENT_TOO_OLD, protocolHeaders } from './protocol'
 import { CHANGED_ELSEWHERE, madeFrom } from './rewrite'
 import { servers, type ServerEntry } from './servers.svelte'
@@ -104,7 +105,8 @@ const TIMEOUT_MS = 10_000
 
 /// For an endpoint that answers when something else has: a command it runs
 /// (`[remote_access.exec] timeout`, a minute by default), or another server it
-/// asks (a BMC, Proxmox VE, a catalog, a push service). The agent bounds that
+/// asks (a BMC, Proxmox VE, a catalog, a push service), or an installed app that
+/// guards the action (`apps::guards`). The agent bounds that
 /// itself, so this only has to outlast it.
 const MACHINE_TIMEOUT_MS = 120_000
 
@@ -162,6 +164,10 @@ export type ErrorBody = { error?: string; message?: string } & Record<string, un
 /// own (a proxy's page, an empty body) is said by its status.
 export function errorFromBody(status: number, body: ErrorBody | null): ApiError {
   if (status === CLIENT_TOO_OLD) return clientTooOld()
+  if (body?.error === 'guarded') {
+    const text = guardedText(body)
+    if (text) return new ApiError(text, status, body.error, body)
+  }
   if (body?.error === CHANGED_ELSEWHERE) return new ApiError(get(LL).changedElsewhere(), status, CHANGED_ELSEWHERE, body)
   if (body?.message) return new ApiError(body.message, status, body.error, body)
   if (body?.error) return new ApiError(body.error, status, undefined, body)
@@ -1062,7 +1068,7 @@ export const api = {
       '/fs/remove',
       { method: 'DELETE', body: JSON.stringify({ path, recursive }) },
       undefined,
-      recursive ? TASK_TIMEOUT_MS : TIMEOUT_MS,
+      recursive ? TASK_TIMEOUT_MS : MACHINE_TIMEOUT_MS,
     ),
   getCustomCmds: () =>
     request<CustomCmdsView>('/custom-cmds', {}),
@@ -1173,17 +1179,23 @@ export const api = {
           current_password: currentPassword,
         }),
       },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   /// New settings for a deployed app: it is deployed again with them.
   reconfigureStack: (id: string, settings: Record<string, StackValue>, currentPassword: string) =>
     request<StackJob>(
       `/stacks/${encodeURIComponent(id)}/settings`,
       { method: 'PUT', body: JSON.stringify({ settings, current_password: currentPassword }) },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   stackAction: (id: string, action: 'start' | 'stop' | 'restart' | 'update') =>
     request<StackJob>(
       `/stacks/${encodeURIComponent(id)}/action`,
       { method: 'POST', body: JSON.stringify({ action }) },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   /// How to sign in to deployed app [id] the first time, its password read.
   stackLogin: (id: string, currentPassword: string) =>
@@ -1195,6 +1207,8 @@ export const api = {
     request<StackJob>(
       `/stacks/${encodeURIComponent(id)}`,
       { method: 'DELETE', body: JSON.stringify({ purge, current_password: currentPassword }) },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   listContainerBackups: () =>
     request<{
@@ -1226,6 +1240,8 @@ export const api = {
     request<StackJob>(
       '/container-backups',
       { method: 'POST', body: JSON.stringify({ containers, project, stop }) },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   containerBackupJob: (since: number) =>
     request<StackJob>(`/container-backups/job?since=${since}`, {}),
@@ -1249,6 +1265,8 @@ export const api = {
     request<StackJob>(
       `/container-backups/${encodeURIComponent(id)}/restore`,
       { method: 'POST', body: JSON.stringify({ current_password: currentPassword }) },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   removeContainerBackup: (id: string, currentPassword: string) =>
     request<void>(

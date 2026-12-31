@@ -6012,6 +6012,7 @@ dependencies = [
  "libc",
  "roxmltree",
  "sbm_app_runtime",
+ "sbm_parser",
  "sbm_plugin_sdk",
  "serde",
  "serde_json",

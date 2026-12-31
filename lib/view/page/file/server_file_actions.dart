@@ -9,6 +9,7 @@ import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/provider/plugin/plugin_guards.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/shell_pin.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
@@ -20,6 +21,17 @@ import 'package:server_box/view/page/plugin/plugin_command.dart';
 import 'package:server_box/view/page/routes.dart';
 import 'package:server_box/view/page/ssh/page/args.dart';
 import 'package:server_box/view/page/ssh/present_server.dart';
+
+/// Why the plugins that guard [serverId] do not let [paths] of it be deleted.
+Future<String?> serverDeletionRefusal(
+  BuildContext context,
+  String serverId,
+  List<String> paths,
+) => guardRefusal(
+  ProviderScope.containerOf(context, listen: false),
+  serverId,
+  ffi_plugin.PluginGuardedAction.fileDelete(paths: paths),
+);
 
 /// What a server's files offer beyond the browser's own actions, whichever
 /// transport lists them: the SSH page and the Monitor page both mix this in,

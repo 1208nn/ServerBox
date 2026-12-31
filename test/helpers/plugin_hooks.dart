@@ -5,11 +5,21 @@ import 'package:server_box/data/provider/plugin/plugin_service.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 
-/// An enabled plugin subscribed to [kinds].
+/// An enabled plugin subscribed to [kinds], approved to guard actions if it
+/// [guards].
 ffi.PluginInfo hookedPlugin(
   List<ffi.PluginHookKind> kinds, {
   String version = '1.0.0',
   bool enabled = true,
+  bool guards = false,
+  List<String> guardActions = const [
+    'container',
+    'power',
+    'file-delete',
+    'stack',
+  ],
+  bool guardFailClosed = true,
+  int guardTimeoutMs = 3000,
   List<ffi.PluginCommand> commands = const [],
   List<String> pendingPermissions = const [],
 }) => ffi.PluginInfo(
@@ -19,11 +29,11 @@ ffi.PluginInfo hookedPlugin(
   description: null,
   glyph: 'code',
   tone: 'teal',
-  permissions: const ['status'],
+  permissions: ['status', if (guards) 'guard'],
   execAllow: const [],
   httpAllow: const [],
   os: const [],
-  approvedPermissions: const ['status'],
+  approvedPermissions: ['status', if (guards) 'guard'],
   pendingPermissions: pendingPermissions,
   signer: null,
   wasmDigest: 'd',
@@ -38,16 +48,55 @@ ffi.PluginInfo hookedPlugin(
   hasWebUi: false,
   hasSettings: false,
   commands: commands,
+  guards: guards
+      ? ffi.PluginGuardInfo(
+          actions: guardActions,
+          failClosed: guardFailClosed,
+          timeoutMs: guardTimeoutMs,
+        )
+      : null,
   hasDependencies: false,
   methods: const [],
   sourcePath: '/tmp/h',
 );
 
+class _TestCancel implements PluginCancelHandle {
+  final _cancelled = Completer<void>();
+
+  @override
+  bool get isCancelled => _cancelled.isCompleted;
+
+  @override
+  Future<void> get onCancel => _cancelled.future;
+
+  @override
+  void cancel() {
+    if (!isCancelled) _cancelled.complete();
+  }
+
+  @override
+  void dispose() {}
+}
+
 /// The one [hookedPlugin] loaded, and what the app told it.
 class RecordingHooks implements PluginFfiAdapter {
-  RecordingHooks(this.kinds);
+  RecordingHooks(
+    this.kinds, {
+    this.onGuard,
+    this.guardActions = const ['container', 'power', 'file-delete', 'stack'],
+    this.guardFailClosed = true,
+  });
 
   final List<ffi.PluginHookKind> kinds;
+  final List<String> guardActions;
+  final bool guardFailClosed;
+
+  /// Why the plugin objects to an action, null when it does not. One without
+  /// guards nothing.
+  final String? Function(ffi.PluginGuardedAction action)? onGuard;
+
+  /// What it was asked about, and on which server.
+  final guarded = <(String, ffi.PluginGuardedAction)>[];
 
   /// What the plugin offers to run.
   List<ffi.PluginCommand> get commands => const [];
@@ -73,7 +122,15 @@ class RecordingHooks implements PluginFfiAdapter {
   List<Override> get overrides => [
     pluginServiceProvider.overrideWithValue(service),
     pluginsProvider.overrideWith(
-      () => _Loaded(hookedPlugin(kinds, commands: commands)),
+      () => _Loaded(
+        hookedPlugin(
+          kinds,
+          commands: commands,
+          guards: onGuard != null,
+          guardActions: guardActions,
+          guardFailClosed: guardFailClosed,
+        ),
+      ),
     ),
   ];
 
@@ -89,6 +146,9 @@ class RecordingHooks implements PluginFfiAdapter {
 
   @override
   Future<void> init(String rootDir) async {}
+
+  @override
+  PluginCancelHandle createCancelHandle() => _TestCancel();
 
   @override
   Future<List<String>> dispatchHook(
@@ -107,6 +167,30 @@ class RecordingHooks implements PluginFfiAdapter {
     if (probe case final probe?) reply = await hostCall('example.hooked', probe);
     await hold;
     return const [];
+  }
+
+  @override
+  Future<List<ffi.PluginObjection>> guard(
+    ffi.PluginGuardedAction action,
+    FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
+    hostCall, {
+    required String targetId,
+    required String locale,
+    List<String>? excludedPlugins,
+  }) async {
+    guarded.add((targetId, action));
+    excluded.add(excludedPlugins ?? const []);
+    if (probe case final probe?) reply = await hostCall('example.hooked', probe);
+    await hold;
+    final reason = onGuard!(action);
+    return [
+      if (reason != null)
+        ffi.PluginObjection(
+          id: 'example.hooked',
+          title: 'Hooked',
+          reason: reason,
+        ),
+    ];
   }
 
   @override

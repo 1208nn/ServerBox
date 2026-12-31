@@ -11,6 +11,7 @@ abstract final class PluginPermissions {
   static const network = 'network';
   static const metrics = 'metrics';
   static const events = 'events';
+  static const guard = 'guard';
 
   /// All allowlisted permissions in Rust `KNOWN_PERMISSIONS` order.
   static const known = <String>[
@@ -24,6 +25,7 @@ abstract final class PluginPermissions {
     network,
     metrics,
     events,
+    guard,
   ];
 
   /// High-risk capabilities requiring explicit individual review.

@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use sbm_app_runtime::background::{BackgroundSpec, Notice, NoticeSeverity, TaskCadence, TaskSchedule};
+use sbm_app_runtime::guards::{GuardDef, OnFailure};
 use sbm_app_runtime::hooks::{HookEvent, HookKind, settle_subscription};
+use sbm_app_runtime::package::Manifest;
 use sbm_app_runtime::probes::{ProbeDef, ProbeResult};
 use sbm_app_runtime::runtime::wit::sbm::app::{host as wit_host, http as wit_http};
 use sbm_app_runtime::runtime::wit::sbm::monitor::agent as wit_agent;
@@ -250,9 +252,33 @@ impl Backend {
         settled(&state, &app_id, expected_epoch, ExportKind::Probe, outcome).await
     }
 
-    /// Whether the component runs commands (`sbm:app/commands`).
-    pub fn has_commands(&self) -> bool {
-        self.inner.has_commands()
+    /// Whether the component answers for what [manifest] declares of it.
+    pub fn check_exports(&self, manifest: &Manifest) -> Result<(), String> {
+        manifest.check_exports(&self.inner)
+    }
+
+    /// Asks `guards.check` with [params] ([`GuardedAction::params`]) as [ctx]
+    /// allows, bounded by [wall] (the remaining budget of [def]'s timeout).
+    pub async fn guard(
+        &self,
+        params: &Value,
+        def: &GuardDef,
+        wall: Duration,
+        ctx: Ctx,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<Value, InvokeError> {
+        let permissions = ctx.grant.permissions.clone();
+        let (state, app, epoch) = (ctx.grant.state.clone(), ctx.grant.app.clone(), ctx.expected_epoch);
+        let outcome = self
+            .inner
+            .invoke_with_wall(ExportKind::Guard, "check", params, permissions, Arc::new(ctx), Some(cancel), wall)
+            .await;
+        // One that refuses when it fails is not stopped for failing: that would
+        // let through what it is there to stop.
+        if def.on_failure == OnFailure::Allow {
+            counted(&state, &app, epoch, ExportKind::Guard, outcome.as_ref().map(|_| ())).await;
+        }
+        outcome
     }
 
     /// Whether the component exports typed lifecycle hooks (`sbm:app/hooks`).
@@ -1119,7 +1145,7 @@ impl Ctx {
         }
     }
 
-    /// For a lifecycle hook: as a call with no sudo password, its scripts
+    /// For a lifecycle hook or a guard: as a call with no sudo password, its scripts
     /// bounded by the hook's own time.
     pub fn for_hook(grant: Grant, expected_epoch: u64) -> Self {
         Self { hook: true, attended: false, ..Self::new(grant, None, None, expected_epoch) }

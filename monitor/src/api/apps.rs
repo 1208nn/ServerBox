@@ -185,6 +185,9 @@ pub fn check_manifest(m: &Manifest, first_party: bool) -> Result<(), Refusal> {
     if sbm_app_runtime::commands::validate_commands(&m.commands).is_err() || (m.kind == "web" && !m.commands.is_empty()) {
         return Err(refused("invalidCommands"));
     }
+    if m.guards.as_ref().is_some_and(|g| m.kind == "web" || g.validate(&m.permissions).is_err()) {
+        return Err(refused("invalidGuards"));
+    }
     if sbm_app_runtime::deps::validate_dependencies(&m.dependencies).is_err() {
         return Err(refused("invalidDependencies"));
     }
@@ -676,7 +679,8 @@ fn retain_agent_commands(
     let old: Manifest = serde_json::from_str(old_manifest_json).ok()?;
     let widened = new_manifest.permissions.iter().any(|p| !old.permissions.contains(p))
         || sbm_app_runtime::package::exec_allow_widened(&old.exec_allow, &new_manifest.exec_allow)
-        || sbm_app_runtime::package::http_allow_widened(&old.http_allow, &new_manifest.http_allow);
+        || sbm_app_runtime::package::http_allow_widened(&old.http_allow, &new_manifest.http_allow)
+        || sbm_app_runtime::package::guards_widened(old.guards.as_ref(), new_manifest.guards.as_ref());
     if widened {
         return None;
     }
@@ -1457,8 +1461,8 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
             Ok(backend) => {
                 let missing = backend.missing_permissions(&package.manifest.permissions);
                 let no_ui = !package.files.contains_key("ui/index.html") && !backend.has_native_ui();
-                let no_commands = !package.manifest.commands.is_empty() && !backend.has_commands();
-                if !missing.is_empty() || no_ui || no_commands {
+                let unanswered = backend.check_exports(&package.manifest);
+                if !missing.is_empty() || no_ui || unanswered.is_err() {
                     if before.as_deref() != Some(sha.as_str()) {
                         forget_if_unused(state, &sha).await;
                     }
@@ -1468,9 +1472,7 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
                             missing.join(", ")
                         )));
                     }
-                    if no_commands {
-                        return Err(PutError::InvalidBackend("commands declared and no exported sbm:app/commands".into()));
-                    }
+                    unanswered.map_err(PutError::InvalidBackend)?;
                     return Err(PutError::InvalidBackend(
                         "no ui/index.html and no exported sbm:app/ui".into(),
                     ));
@@ -2572,6 +2574,7 @@ mod tests {
             http_allow: Vec::new(),
             settings: Vec::new(),
             commands: Vec::new(),
+            guards: None,
             dependencies: Vec::new(),
         }
     }

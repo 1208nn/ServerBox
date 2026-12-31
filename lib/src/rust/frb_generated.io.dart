@@ -356,6 +356,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FutureOr<List<PluginObjection>> Function(AppMcpContainerAction)
+  dco_decode_DartFn_Inputs_app_mcp_container_action_Output_list_plugin_objection_AnyhowException(
+    dynamic raw,
+  );
+
+  @protected
   FutureOr<AppMcpRan> Function(AppMcpRun)
   dco_decode_DartFn_Inputs_app_mcp_run_Output_app_mcp_ran_AnyhowException(
     dynamic raw,
@@ -489,6 +495,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AppMcpCommandRun dco_decode_app_mcp_command_run(dynamic raw);
+
+  @protected
+  AppMcpContainerAction dco_decode_app_mcp_container_action(dynamic raw);
 
   @protected
   AppMcpContainerChange dco_decode_app_mcp_container_change(dynamic raw);
@@ -737,6 +746,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PluginExpectedInstall dco_decode_box_autoadd_plugin_expected_install(
     dynamic raw,
   );
+
+  @protected
+  PluginGuardInfo dco_decode_box_autoadd_plugin_guard_info(dynamic raw);
+
+  @protected
+  PluginGuardedAction dco_decode_box_autoadd_plugin_guarded_action(dynamic raw);
 
   @protected
   PluginHookEvent dco_decode_box_autoadd_plugin_hook_event(dynamic raw);
@@ -1286,6 +1301,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PluginMetricSample> dco_decode_list_plugin_metric_sample(dynamic raw);
 
   @protected
+  List<PluginObjection> dco_decode_list_plugin_objection(dynamic raw);
+
+  @protected
   List<PluginProbeTiming> dco_decode_list_plugin_probe_timing(dynamic raw);
 
   @protected
@@ -1636,6 +1654,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginGuardInfo? dco_decode_opt_box_autoadd_plugin_guard_info(dynamic raw);
+
+  @protected
   PluginScheduleCadence? dco_decode_opt_box_autoadd_plugin_schedule_cadence(
     dynamic raw,
   );
@@ -1828,6 +1849,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PluginFaultKind dco_decode_plugin_fault_kind(dynamic raw);
 
   @protected
+  PluginGuardInfo dco_decode_plugin_guard_info(dynamic raw);
+
+  @protected
+  PluginGuardedAction dco_decode_plugin_guarded_action(dynamic raw);
+
+  @protected
   PluginHookEvent dco_decode_plugin_hook_event(dynamic raw);
 
   @protected
@@ -1856,6 +1883,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PluginMetricValue dco_decode_plugin_metric_value(dynamic raw);
+
+  @protected
+  PluginObjection dco_decode_plugin_objection(dynamic raw);
+
+  @protected
+  PluginPowerAction dco_decode_plugin_power_action(dynamic raw);
 
   @protected
   PluginPreview dco_decode_plugin_preview(dynamic raw);
@@ -2654,6 +2687,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppMcpCommandRun sse_decode_app_mcp_command_run(SseDeserializer deserializer);
 
   @protected
+  AppMcpContainerAction sse_decode_app_mcp_container_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   AppMcpContainerChange sse_decode_app_mcp_container_change(
     SseDeserializer deserializer,
   );
@@ -2938,6 +2976,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PluginExpectedInstall sse_decode_box_autoadd_plugin_expected_install(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginGuardInfo sse_decode_box_autoadd_plugin_guard_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginGuardedAction sse_decode_box_autoadd_plugin_guarded_action(
     SseDeserializer deserializer,
   );
 
@@ -3615,6 +3663,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PluginObjection> sse_decode_list_plugin_objection(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PluginProbeTiming> sse_decode_list_plugin_probe_timing(
     SseDeserializer deserializer,
   );
@@ -4059,6 +4112,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginGuardInfo? sse_decode_opt_box_autoadd_plugin_guard_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PluginScheduleCadence? sse_decode_opt_box_autoadd_plugin_schedule_cadence(
     SseDeserializer deserializer,
   );
@@ -4323,6 +4381,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PluginFaultKind sse_decode_plugin_fault_kind(SseDeserializer deserializer);
 
   @protected
+  PluginGuardInfo sse_decode_plugin_guard_info(SseDeserializer deserializer);
+
+  @protected
+  PluginGuardedAction sse_decode_plugin_guarded_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PluginHookEvent sse_decode_plugin_hook_event(SseDeserializer deserializer);
 
   @protected
@@ -4355,6 +4421,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PluginMetricValue sse_decode_plugin_metric_value(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginObjection sse_decode_plugin_objection(SseDeserializer deserializer);
+
+  @protected
+  PluginPowerAction sse_decode_plugin_power_action(
     SseDeserializer deserializer,
   );
 
@@ -5148,6 +5222,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void
+  sse_encode_DartFn_Inputs_app_mcp_container_action_Output_list_plugin_objection_AnyhowException(
+    FutureOr<List<PluginObjection>> Function(AppMcpContainerAction) self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_DartFn_Inputs_app_mcp_run_Output_app_mcp_ran_AnyhowException(
     FutureOr<AppMcpRan> Function(AppMcpRun) self,
     SseSerializer serializer,
@@ -5306,6 +5387,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_app_mcp_command_run(
     AppMcpCommandRun self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_app_mcp_container_action(
+    AppMcpContainerAction self,
     SseSerializer serializer,
   );
 
@@ -5674,6 +5761,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_plugin_expected_install(
     PluginExpectedInstall self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_plugin_guard_info(
+    PluginGuardInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_plugin_guarded_action(
+    PluginGuardedAction self,
     SseSerializer serializer,
   );
 
@@ -6518,6 +6617,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_plugin_objection(
+    List<PluginObjection> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_plugin_probe_timing(
     List<PluginProbeTiming> self,
     SseSerializer serializer,
@@ -7099,6 +7204,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_plugin_guard_info(
+    PluginGuardInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_plugin_schedule_cadence(
     PluginScheduleCadence? self,
     SseSerializer serializer,
@@ -7420,6 +7531,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_plugin_guard_info(
+    PluginGuardInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_guarded_action(
+    PluginGuardedAction self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_plugin_hook_event(
     PluginHookEvent self,
     SseSerializer serializer,
@@ -7473,6 +7596,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_plugin_metric_value(
     PluginMetricValue self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_objection(
+    PluginObjection self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_power_action(
+    PluginPowerAction self,
     SseSerializer serializer,
   );
 

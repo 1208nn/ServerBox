@@ -23,6 +23,7 @@ import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/app_mcp/app_mcp_settings.dart';
 import 'package:server_box/data/provider/app_mcp/app_mcp_tokens.dart';
+import 'package:server_box/data/provider/plugin/plugin_guards.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -262,7 +263,7 @@ Future<void> handleAppMcpRequestForTest(
   ProviderContainer container,
 ) => _handle(request, registryFile, container);
 
-DateTime? _lastPluginWarmRetry;
+final _lastPluginWarmRetry = Expando<DateTime>('appMcpPluginWarmRetry');
 const _pluginWarmRetryCooldown = Duration(seconds: 5);
 
 Future<void> _handle(
@@ -377,9 +378,9 @@ Future<void> _handle(
         }
       } else if (current.hasError) {
         final now = DateTime.now();
-        if (_lastPluginWarmRetry == null ||
-            now.difference(_lastPluginWarmRetry!) >= _pluginWarmRetryCooldown) {
-          _lastPluginWarmRetry = now;
+        final last = _lastPluginWarmRetry[container];
+        if (last == null || now.difference(last) >= _pluginWarmRetryCooldown) {
+          _lastPluginWarmRetry[container] = now;
           try {
             container.invalidate(pluginsProvider);
             await container.read(pluginsProvider.future);
@@ -418,6 +419,15 @@ Future<void> _handle(
       run: (run) => _run(container, servers, run),
       settings: (name, arguments) => _settings(container, name, arguments),
       command: (run) => _command(container, servers, run),
+      guard: (asked) => pluginObjections(
+        container,
+        asked.host,
+        ffi_plugin.PluginGuardedAction.container(
+          target: asked.target,
+          action: asked.action,
+        ),
+        warm: true,
+      ),
     );
     if (response.call case final call?) {
       // Opaque digest prefix only: arguments and output can hold credentials.

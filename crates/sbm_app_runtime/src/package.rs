@@ -11,10 +11,12 @@ use tar::Archive;
 use thiserror::Error;
 
 use crate::commands::{CommandDef, validate_commands};
+use crate::guards::{GuardDef, OnFailure};
 use crate::image::{
     MAX_ASSET_SUBDIR_DEPTH, MAX_PLUGIN_ASSET_BYTES, MAX_PLUGIN_ICON_BYTES, validate_asset_rel_path,
     validate_packaged_image,
 };
+use crate::runtime::ComponentBackend;
 use crate::settings::{SettingDef, validate_settings};
 use crate::sign;
 
@@ -37,6 +39,7 @@ pub const KNOWN_PERMISSIONS: &[&str] = &[
     "network",
     "metrics",
     "events",
+    "guard",
 ];
 
 const MAX_EXEC_ALLOW_ENTRIES: usize = 64;
@@ -157,6 +160,21 @@ pub fn http_allow_widened(prev: &[String], next: &[String]) -> bool {
         let prev_set: BTreeSet<String> = prev.iter().map(|s| s.to_ascii_lowercase()).collect();
         next.iter().any(|entry| !prev_set.contains(&entry.to_ascii_lowercase()))
     }
+}
+
+/// Returns true if [next] widens pre-action guard scope relative to [prev]
+/// (newly declares guards, adds guarded actions, tightens failure policy from
+/// fail-open to fail-closed, or increases the guard timeout budget).
+pub fn guards_widened(prev: Option<&GuardDef>, next: Option<&GuardDef>) -> bool {
+    let Some(next) = next else {
+        return false;
+    };
+    let Some(prev) = prev else {
+        return true;
+    };
+    next.actions.iter().any(|a| !prev.actions.contains(a))
+        || (prev.on_failure == OnFailure::Allow && next.on_failure == OnFailure::Deny)
+        || next.timeout_ms > prev.timeout_ms
 }
 
 /// Allowlisted host card slots a plugin's `ui.card` can blend into.
@@ -370,6 +388,9 @@ pub struct Manifest {
     /// What the host offers to run where it applies (`sbm:app/commands`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<CommandDef>,
+    /// What it is asked about before the host does it (`sbm:app/guards`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guards: Option<GuardDef>,
     /// Optional server-side CLI dependencies probed and installed by the host
     /// without granting `root` permission to the plugin.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -400,6 +421,19 @@ impl Manifest {
                     || (o == "darwin" && systems.iter().any(|s| s == "macos"))
                     || (o == "macos" && systems.iter().any(|s| s == "darwin"))
             })
+    }
+
+    /// Whether [backend] answers for what the manifest declares of it.
+    pub fn check_exports(&self, backend: &ComponentBackend) -> Result<(), String> {
+        for (declared, exported, what) in [
+            (!self.commands.is_empty(), backend.has_commands(), "commands"),
+            (self.guards.is_some(), backend.has_guards(), "guards"),
+        ] {
+            if declared && !exported {
+                return Err(format!("{what} are declared and `sbm:app/{what}` is not exported"));
+            }
+        }
+        Ok(())
     }
 
     pub fn title_for(&self, locale: &str) -> String {
@@ -481,6 +515,9 @@ impl Manifest {
         crate::net::validate_http_allow(&self.http_allow).map_err(PackageError::InvalidManifest)?;
         validate_settings(&self.settings).map_err(PackageError::InvalidManifest)?;
         validate_commands(&self.commands).map_err(PackageError::InvalidManifest)?;
+        if let Some(guards) = &self.guards {
+            guards.validate(&self.permissions).map_err(PackageError::InvalidManifest)?;
+        }
         crate::deps::validate_dependencies(&self.dependencies)
             .map_err(PackageError::InvalidManifest)?;
         if !self.supports_host("app") {

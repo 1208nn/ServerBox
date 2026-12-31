@@ -321,6 +321,7 @@ extension _PluginsPageActions on _PluginsPageState {
               !PluginPermissions.hasHighRisk(preview.permissions) &&
               preview.execAllow.isEmpty &&
               preview.httpAllow.isEmpty &&
+              preview.guards == null &&
               (liveExisting == null || liveExisting.httpAllow.isEmpty);
           if (!coveredByExisting && !coveredByBatchReview) {
             final ok = await showPluginPermissionSheet(
@@ -331,6 +332,7 @@ extension _PluginsPageActions on _PluginsPageState {
               permissions: preview.permissions,
               execAllow: preview.execAllow,
               httpAllow: preview.httpAllow,
+              guards: preview.guards,
               glyph: preview.glyph,
               tone: preview.tone,
               iconBytes: preview.iconBytes,
@@ -406,6 +408,7 @@ extension _PluginsPageActions on _PluginsPageState {
       permissions: preview.permissions,
       execAllow: preview.execAllow,
       httpAllow: preview.httpAllow,
+      guards: preview.guards,
       glyph: preview.glyph,
       tone: preview.tone,
       iconBytes: preview.iconBytes,
@@ -496,6 +499,7 @@ extension _PluginsPageActions on _PluginsPageState {
         permissions: preview.permissions,
         execAllow: preview.execAllow,
         httpAllow: preview.httpAllow,
+        guards: preview.guards,
         glyph: preview.glyph,
         tone: preview.tone,
         iconBytes: preview.iconBytes,
@@ -510,6 +514,7 @@ extension _PluginsPageActions on _PluginsPageState {
         reviewedPermissions: preview.permissions,
         reviewedExecAllow: preview.execAllow,
         reviewedHttpAllow: preview.httpAllow,
+        reviewedGuards: preview.guards,
       );
       if (!context.mounted) return;
       Toast.success('${info.title} (dev)');
@@ -721,6 +726,7 @@ extension _PluginsPageActions on _PluginsPageState {
         permissions: plugin.permissions,
         execAllow: plugin.execAllow,
         httpAllow: plugin.httpAllow,
+        guards: plugin.guards,
         glyph: plugin.glyph,
         tone: plugin.tone,
         pluginGeneration: plugin.generation,
@@ -738,6 +744,9 @@ extension _PluginsPageActions on _PluginsPageState {
               expectedPermissions: plugin.permissions,
               expectedExecAllow: plugin.execAllow,
               expectedHttpAllow: plugin.httpAllow,
+              expectedGeneration: plugin.generation,
+              expectedWasmDigest: plugin.wasmDigest,
+              expectedGuards: plugin.guards,
             );
       } catch (e, s) {
         showPluginErrorToast(e, s, 'approvePermissions');

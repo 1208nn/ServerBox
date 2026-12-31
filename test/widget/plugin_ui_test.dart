@@ -107,6 +107,7 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
     List<String>? reviewedPermissions,
     List<String>? reviewedExecAllow,
     List<String>? reviewedHttpAllow,
+    ffi.PluginGuardInfo? reviewedGuards,
   }) => throw UnimplementedError();
 
   @override
@@ -130,6 +131,9 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
     List<String>? expectedPermissions,
     List<String>? expectedExecAllow,
     List<String>? expectedHttpAllow,
+    BigInt? expectedGeneration,
+    String? expectedWasmDigest,
+    ffi.PluginGuardInfo? expectedGuards,
   }) => throw UnimplementedError();
 
   @override
@@ -195,6 +199,16 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
     String? targetId,
     List<String>? excludedPlugins,
     String? locale,
+  }) async => const [];
+
+  @override
+  Future<List<ffi.PluginObjection>> guard(
+    ffi.PluginGuardedAction action,
+    FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
+    hostCall, {
+    required String targetId,
+    required String locale,
+    List<String>? excludedPlugins,
   }) async => const [];
 
   @override
@@ -488,6 +502,9 @@ final class _StaticPluginsNotifier extends PluginsNotifier {
     List<String>? expectedPermissions,
     List<String>? expectedExecAllow,
     List<String>? expectedHttpAllow,
+    BigInt? expectedGeneration,
+    String? expectedWasmDigest,
+    ffi.PluginGuardInfo? expectedGuards,
   }) async {
     approveCalls++;
     final prev = state.asData!.value.byId(id)!;
@@ -4094,6 +4111,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(AppLocalizationsEn().pluginPublisherKey('ab')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(libL10n.ok));
+      await tester.pumpAndSettle();
+
+      // Guard permission displays declared actions, failure policy, and timeout.
+      unawaited(
+        showPluginPermissionSheet(
+          ctx,
+          title: 'Guardian',
+          id: 'thirdparty.guardian',
+          version: '1.0.0',
+          permissions: const ['guard'],
+          guards: const ffi.PluginGuardInfo(
+            actions: ['container', 'power'],
+            failClosed: true,
+            timeoutMs: 3000,
+          ),
+          readOnly: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('container, power · onFailure: deny · 3000ms'),
         findsOneWidget,
       );
       await tester.tap(find.text(libL10n.ok));

@@ -13,6 +13,7 @@ import 'package:server_box/core/monitor/http_overview.dart';
 import 'package:server_box/core/monitor/http_plugin.dart';
 import 'package:server_box/core/monitor/http_transport.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
+import 'package:server_box/core/plugin/plugin_objection.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/transport/dial_cancel.dart';
 import 'package:server_box/core/transport/loopback_bridge.dart';
@@ -986,8 +987,28 @@ class MonitorHttpClient extends MonitorHttpTransport
     if (type == null) return null;
     return MonitorHttpErr(
       type: type,
-      message: said is String && said.isNotEmpty ? said : '$status $code',
+      message: said is String && said.isNotEmpty
+          ? said
+          : _objections(body) ?? '$status $code',
     );
+  }
+
+  /// Who does not let it be done, from a `guarded` answer: the agent's installed
+  /// apps (`apps::guards`).
+  static String? _objections(Object? body) {
+    if (body case {
+      'error': 'guarded',
+      'objections': final List<dynamic> objections,
+    }) {
+      final lines = [
+        for (final o in objections)
+          if (o case {'title': final String title, 'reason': final String? reason}
+              when title.isNotEmpty)
+            objectionText(title, reason),
+      ];
+      return lines.isEmpty ? null : lines.join('\n');
+    }
+    return null;
   }
 
   @visibleForTesting

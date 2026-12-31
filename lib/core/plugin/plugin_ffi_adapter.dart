@@ -195,6 +195,7 @@ abstract interface class PluginFfiAdapter {
     List<String>? reviewedPermissions,
     List<String>? reviewedExecAllow,
     List<String>? reviewedHttpAllow,
+    ffi.PluginGuardInfo? reviewedGuards,
   });
   Future<ffi.PluginInfo> reload(String id, String locale);
   Future<ffi.PluginInfo> rollback(
@@ -209,6 +210,9 @@ abstract interface class PluginFfiAdapter {
     List<String>? expectedPermissions,
     List<String>? expectedExecAllow,
     List<String>? expectedHttpAllow,
+    BigInt? expectedGeneration,
+    String? expectedWasmDigest,
+    ffi.PluginGuardInfo? expectedGuards,
   });
   Future<void> setEnabled(String id, bool enabled, String locale);
   Future<void> remove(String id);
@@ -233,6 +237,16 @@ abstract interface class PluginFfiAdapter {
     String? targetId,
     List<String>? excludedPlugins,
     String? locale,
+  });
+
+  /// Asks the plugins that guard [action]; the rest is as for [dispatchHook].
+  Future<List<ffi.PluginObjection>> guard(
+    ffi.PluginGuardedAction action,
+    FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
+    hostCall, {
+    required String targetId,
+    required String locale,
+    List<String>? excludedPlugins,
   });
 
   /// Runs [command] of plugin [id]; the rest is as for [invokeCancellable].
@@ -381,6 +395,7 @@ final class RealPluginFfiAdapter implements PluginFfiAdapter {
     List<String>? reviewedPermissions,
     List<String>? reviewedExecAllow,
     List<String>? reviewedHttpAllow,
+    ffi.PluginGuardInfo? reviewedGuards,
   }) => ffi.pluginMountDevDir(
     dir: dir,
     locale: locale,
@@ -388,6 +403,7 @@ final class RealPluginFfiAdapter implements PluginFfiAdapter {
     reviewedPermissions: reviewedPermissions,
     reviewedExecAllow: reviewedExecAllow,
     reviewedHttpAllow: reviewedHttpAllow,
+    reviewedGuards: reviewedGuards,
   );
 
   @override
@@ -416,12 +432,18 @@ final class RealPluginFfiAdapter implements PluginFfiAdapter {
     List<String>? expectedPermissions,
     List<String>? expectedExecAllow,
     List<String>? expectedHttpAllow,
+    BigInt? expectedGeneration,
+    String? expectedWasmDigest,
+    ffi.PluginGuardInfo? expectedGuards,
   }) => ffi.pluginApprovePermissions(
     id: id,
     locale: locale,
     expectedPermissions: expectedPermissions,
     expectedExecAllow: expectedExecAllow,
     expectedHttpAllow: expectedHttpAllow,
+    expectedGeneration: expectedGeneration,
+    expectedWasmDigest: expectedWasmDigest,
+    expectedGuards: expectedGuards,
   );
 
   @override
@@ -499,6 +521,22 @@ final class RealPluginFfiAdapter implements PluginFfiAdapter {
   }) => ffi.pluginDispatchHook(
     event: event,
     only: only,
+    targetId: targetId,
+    excludedPlugins: excludedPlugins,
+    locale: locale,
+    hostCall: hostCall,
+  );
+
+  @override
+  Future<List<ffi.PluginObjection>> guard(
+    ffi.PluginGuardedAction action,
+    FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
+    hostCall, {
+    required String targetId,
+    required String locale,
+    List<String>? excludedPlugins,
+  }) => ffi.pluginGuard(
+    action: action,
     targetId: targetId,
     excludedPlugins: excludedPlugins,
     locale: locale,
