@@ -1172,6 +1172,7 @@ const tr = {
 	settingsPermNetwork: 'bu sunucudan web isteği göndermesine ve dosyaları kendi klasörüne indirmesine',
 	settingsPermEvents: 'bu sunucudaki kapsayıcıların ve web uygulamalarının değiştiğini ve uyarı kurallarının tetiklendiğini öğrenmesine',
 	settingsAppSettings: 'Ayarlar…',
+	settingsAppAgent: 'Aracılar…',
 	settingsAppSettingSet: 'Ayarlandı',
 	settingsAppSettingRequired: 'Zorunlu',
 	settingsAppSettingNumber: 'Bir sayı girin',

@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/generated/l10n/lib_l10n.dart';
+import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmEffect;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,8 +14,10 @@ import 'package:server_box/data/provider/plugin/plugin_service.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/src/rust/api/plugin.dart';
+import 'package:server_box/view/agent/plugin_tools.dart';
 import 'package:server_box/view/page/plugin/plugin_command.dart';
 
+import '../helpers/plugin_commands.dart';
 import '../helpers/plugin_hooks.dart';
 import '../helpers/test_db.dart';
 
@@ -43,58 +45,9 @@ const _note = PluginCommand(
 );
 const _file = PluginCommandTarget.file(path: '/a', directory: false);
 
-final class _Cancel implements PluginCancelHandle {
-  final _cancelled = Completer<void>();
-
-  @override
-  bool get isCancelled => _cancelled.isCompleted;
-
-  @override
-  Future<void> get onCancel => _cancelled.future;
-
-  @override
-  void cancel() {
-    if (!isCancelled) _cancelled.complete();
-  }
-
-  @override
-  void dispose() {}
-}
-
-/// Runs what it is asked to, as told.
-class _Commands extends RecordingHooks {
-  _Commands() : super(const []);
-
-  final ran = <(String, PluginCommandTarget, Map<String, Object?>, String?)>[];
-  Future<PluginCommandAnswer> Function(PluginCancelHandle cancel) answer =
-      (_) async => const PluginCommandAnswer.done(text: 'All of it');
-
-  @override
-  List<PluginCommand> get commands => const [_clean, _note];
-
-  @override
-  PluginCancelHandle createCancelHandle() => _Cancel();
-
-  @override
-  Future<PluginCommandAnswer> runCommand(
-    String id,
-    String command,
-    PluginCommandTarget target,
-    String args,
-    PluginCancelHandle cancel,
-    FutureOr<PluginHostReply> Function(PluginHostCall) hostCall, {
-    String? scope,
-    String? targetId,
-    String? locale,
-  }) {
-    ran.add((command, target, (jsonDecode(args) as Map).cast(), targetId));
-    return answer(cancel);
-  }
-}
-
 void main() {
   late Directory tempDir;
-  late _Commands plugin;
+  late RecordingCommands plugin;
   late BuildContext context;
 
   setUpAll(() async {
@@ -106,7 +59,7 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    plugin = _Commands();
+    plugin = RecordingCommands(const [_clean, _note]);
   });
 
   tearDown(() async {
@@ -205,6 +158,7 @@ void main() {
       problems: [
         PluginSettingProblem(key: 'text', error: PluginSettingError.required_),
       ],
+      detail: '',
     );
     unawaited(
       runPluginCommand(
@@ -276,6 +230,61 @@ void main() {
     await settle(tester);
     // On the App itself, so no server is asked for.
     expect(find.widgetWithText(Input, 'Text'), findsOneWidget);
+  });
+
+  test('an agent has a command as a tool of the server it runs on', () {
+    const scan = PluginCommand(
+      id: 'scan',
+      title: 'Scan',
+      contexts: [PluginCommandContext.server],
+      destructive: false,
+      args: [],
+      tool: PluginCommandTool(
+        name: 'app_example__hooked__scan',
+        description: 'Hooked: Scan',
+        schema: '{"type":"object","properties":{},"required":["args"]}',
+      ),
+    );
+    final plugins = PluginsState(
+      plugins: [hookedPlugin(const [], commands: const [scan, _clean])],
+    );
+    expect(plugins.agentCommands(plugin.service), isEmpty);
+    // Not one its plugin does not call fit for an agent, whatever was kept.
+    plugin.service.setAgentCommands('example.hooked', {'scan', 'clean'});
+    final tool = PluginCommandAgentTool(
+      plugins.agentCommands(plugin.service).single,
+    );
+    expect(tool.name, 'app_example__hooked__scan');
+    final schema = tool.parametersSchema;
+    expect(schema['required'], ['server_id', 'args']);
+    expect(tool.effect(const {}), LlmEffect.change);
+    expect(tool.allowAlways, isFalse);
+
+    // Mixed global + server commands leave server_id optional.
+    const hybrid = PluginCommand(
+      id: 'hybrid',
+      title: 'Hybrid\u202E\nName',
+      contexts: [PluginCommandContext.global, PluginCommandContext.server],
+      destructive: false,
+      args: [],
+      tool: PluginCommandTool(
+        name: 'app_example__hooked__hybrid',
+        description: 'Hooked: Hybrid',
+        schema: '{"type":"object","properties":{},"required":["args"]}',
+      ),
+    );
+    final hybridPlugins = PluginsState(
+      plugins: [hookedPlugin(const [], commands: const [hybrid])],
+    );
+    plugin.service.setAgentCommands('example.hooked', {'hybrid'});
+    final hybridTool = PluginCommandAgentTool(
+      hybridPlugins.agentCommands(plugin.service).single,
+    );
+    final hybridSchema = hybridTool.parametersSchema;
+    expect((hybridSchema['properties'] as Map).containsKey('server_id'), isTrue);
+    expect(hybridSchema['required'], ['args']);
+    expect(hybridTool.summary(const {}), isNot(contains('\u202E')));
+    expect(hybridTool.summary(const {}), isNot(contains('\n')));
   });
 
   test("a plugin's keys are the keyboard's own, and never the app's", () {

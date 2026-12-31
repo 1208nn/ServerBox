@@ -6864,6 +6864,9 @@ class AppLocalizationsFa extends AppLocalizations {
   String get pluginSettingRequired => 'الزامی';
 
   @override
+  String get pluginAgentCommands => 'دستورها برای عامل‌ها';
+
+  @override
   String get pluginSettingNumber => 'یک عدد وارد کنید';
 
   @override

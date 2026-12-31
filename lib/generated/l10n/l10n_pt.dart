@@ -6882,6 +6882,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get pluginSettingRequired => 'Obrigatório';
 
   @override
+  String get pluginAgentCommands => 'Comandos para agentes';
+
+  @override
   String get pluginSettingNumber => 'Digite um número';
 
   @override

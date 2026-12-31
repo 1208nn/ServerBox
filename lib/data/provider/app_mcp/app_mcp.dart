@@ -26,6 +26,7 @@ import 'package:server_box/data/provider/app_mcp/app_mcp_tokens.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/app_mcp.dart' as ffi;
 import 'package:server_box/src/rust/api/plugin.dart' as ffi_plugin;
@@ -261,6 +262,9 @@ Future<void> handleAppMcpRequestForTest(
   ProviderContainer container,
 ) => _handle(request, registryFile, container);
 
+DateTime? _lastPluginWarmRetry;
+const _pluginWarmRetryCooldown = Duration(seconds: 5);
+
 Future<void> _handle(
   HttpRequest request,
   File registryFile,
@@ -357,6 +361,34 @@ Future<void> _handle(
     // One view of the servers for the whole call: a server edited while it
     // runs is a different server, and no later command of the call reaches it.
     final servers = container.read(serversProvider).servers;
+    // Cold-start desktop MCP may receive requests before the user opens a
+    // plugin view: load the plugin runtime if any agent commands are authorized,
+    // wait if another request/UI is currently loading it, and allow retries
+    // after a transient load error.
+    if (getIt.isRegistered<SettingStore>() &&
+        Stores.setting.pluginAgentCommands.fetch().isNotEmpty) {
+      final exists = container.read(pluginsProvider.exists);
+      final current = exists ? container.read(pluginsProvider) : null;
+      if (!exists || current!.isLoading) {
+        try {
+          await container.read(pluginsProvider.future);
+        } catch (e, s) {
+          _log.warning('Failed to warm plugins for App MCP', e, s);
+        }
+      } else if (current.hasError) {
+        final now = DateTime.now();
+        if (_lastPluginWarmRetry == null ||
+            now.difference(_lastPluginWarmRetry!) >= _pluginWarmRetryCooldown) {
+          _lastPluginWarmRetry = now;
+          try {
+            container.invalidate(pluginsProvider);
+            await container.read(pluginsProvider.future);
+          } catch (e, s) {
+            _log.warning('Failed to retry plugins for App MCP', e, s);
+          }
+        }
+      }
+    }
     // Read after the body so edits and revocations take effect before dispatch.
     final response = await ffi.appMcpServe(
       request: ffi.AppMcpRequest(
@@ -368,9 +400,24 @@ Future<void> _handle(
         body: body.takeBytes(),
         hosts: _hosts(container, servers),
         settingsSchema: jsonEncode(mcpPreferenceSchema(container)),
+        commands: [
+          for (final (:command, plugin: _) in _agentCommands(container))
+            ffi.AppMcpPluginCommand(
+              name: command.tool!.name,
+              description: command.tool!.description,
+              schema: command.tool!.schema,
+              onHost: command.contexts.any(
+                (c) => c != ffi_plugin.PluginCommandContext.global,
+              ),
+              hostRequired: !command.contexts.contains(
+                ffi_plugin.PluginCommandContext.global,
+              ),
+            ),
+        ],
       ),
       run: (run) => _run(container, servers, run),
       settings: (name, arguments) => _settings(container, name, arguments),
+      command: (run) => _command(container, servers, run),
     );
     if (response.call case final call?) {
       // Opaque digest prefix only: arguments and output can hold credentials.
@@ -456,6 +503,111 @@ ffi.AppMcpHost _host(Spi spi, ServerState state) {
         ?.ffi,
     script: true,
   );
+}
+
+/// The plugins' commands an MCP client may run, deduplicated by tool name;
+/// none before the plugins are loaded.
+List<OfferedCommand> _agentCommands(ProviderContainer container) {
+  if (!container.read(pluginsProvider.exists)) return const [];
+  final raw =
+      container
+          .read(pluginsProvider)
+          .asData
+          ?.value
+          .agentCommands(container.read(pluginServiceProvider)) ??
+      const <OfferedCommand>[];
+  final seen = <String>{};
+  return [
+    for (final item in raw)
+      if (seen.add(item.command.tool!.name)) item,
+  ];
+}
+
+/// Runs a plugin's command for an MCP client: nobody is there for a password.
+Future<ffi.AppMcpCommandRan> _command(
+  ProviderContainer container,
+  Map<String, Spi> servers,
+  ffi.AppMcpCommandRun run,
+) async {
+  ffi.AppMcpCommandRan refused(String why) =>
+      ffi.AppMcpCommandRan(ok: false, text: why);
+  if (LocalVault.isLocked) {
+    return refused('ServerBox is locked');
+  }
+  final host = run.host;
+  if (host != null) {
+    if (host == LocalDevice.id) {
+      if (!LocalDevice.isOffered) {
+        return refused('Local device execution is unavailable or disabled');
+      }
+    } else {
+      final liveSpi = container.read(serversProvider).servers[host];
+      if (liveSpi != servers[host]) {
+        return refused('the server changed in ServerBox while the call ran');
+      }
+      if (liveSpi != null &&
+          SpiRouteQuery.isLocalServer(liveSpi) &&
+          !LocalDevice.isOffered) {
+        return refused('Local device execution is unavailable or disabled');
+      }
+    }
+  }
+  OfferedCommand? offered;
+  for (final it in _agentCommands(container)) {
+    if (it.command.tool!.name == run.name) {
+      offered = it;
+      break;
+    }
+  }
+  if (offered == null) return refused('the command is no longer offered');
+  if (host != null &&
+      !offered.command.contexts.contains(
+        ffi_plugin.PluginCommandContext.server,
+      )) {
+    final decoded = () {
+      try {
+        return jsonDecode(run.arguments);
+      } catch (_) {
+        return null;
+      }
+    }();
+    if (decoded is Map && decoded['target'] == null) {
+      return refused('target is required when specifying a host');
+    }
+  }
+  final service = container.read(pluginServiceProvider);
+  final cancel = service.createCancelHandle();
+  try {
+    return ffi.AppMcpCommandRan(
+      ok: true,
+      text: await service.runAgentCommand(
+        container: container,
+        pluginId: offered.plugin.id,
+        command: offered.command.id,
+        arguments: run.arguments,
+        serverId: host,
+        expectedGeneration: offered.plugin.generation,
+        expectedWasmDigest: offered.plugin.wasmDigest,
+        cancel: cancel,
+      ),
+    );
+  } on ffi_plugin.PluginBridgeError catch (e) {
+    return refused(switch (e) {
+      ffi_plugin.PluginBridgeError_InvalidArguments(:final detail) => detail,
+      ffi_plugin.PluginBridgeError_PermissionDenied(:final permission) =>
+        'not permitted: $permission',
+      ffi_plugin.PluginBridgeError_AppError(:final code, :final message) =>
+        message.isEmpty ? code : '$code: $message',
+      ffi_plugin.PluginBridgeError_DeadlineExceeded() =>
+        'the command took too long',
+      _ => 'the command could not be run',
+    });
+  } catch (e, s) {
+    _log.warning('App MCP plugin command failed: ${e.runtimeType}', e, s);
+    return refused('the command could not be run');
+  } finally {
+    cancel.dispose();
+  }
 }
 
 ffi.AppMcpRan _failed(ffi.AppMcpFailure failure) => ffi.AppMcpRan(

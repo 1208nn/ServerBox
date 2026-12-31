@@ -6877,6 +6877,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get pluginSettingRequired => 'Обов’язково';
 
   @override
+  String get pluginAgentCommands => 'Команди для агентів';
+
+  @override
   String get pluginSettingNumber => 'Введіть число';
 
   @override

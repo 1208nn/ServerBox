@@ -220,6 +220,19 @@ extension _PluginRunActions on _PluginRunPageState {
           ),
           onTap: () => sheetCtx.popSheet('perms'),
         ),
+        if (plugin.pendingPermissions.isEmpty &&
+            plugin.revoked == null &&
+            plugin.tripped == null &&
+            plugin.commands.any((c) => c.tool != null))
+          ListTile(
+            leading: const Icon(Icons.smart_toy_outlined),
+            title: Text(l10n.pluginAgentCommands),
+            trailing: Text(
+              '${ref.read(pluginServiceProvider).agentCommandsFor(plugin.id).where((id) => plugin.commands.any((c) => c.tool != null && c.id == id)).length}',
+              style: UIs.text12Grey,
+            ),
+            onTap: () => sheetCtx.popSheet('agent'),
+          ),
         ListTile(
           leading: const Icon(Icons.dns_outlined),
           title: Text(l10n.pluginServerScope),
@@ -304,6 +317,8 @@ extension _PluginRunActions on _PluginRunPageState {
         await _openDepsSheet(plugin);
       case 'perms':
         await _approvePendingPermissions(plugin);
+      case 'agent':
+        await showPluginAgentSheet(context, plugin: plugin);
       case 'scope':
         await showPluginServerScopeSheet(
           context,

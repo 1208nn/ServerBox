@@ -6919,6 +6919,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pluginSettingRequired => 'Obligatoire';
 
   @override
+  String get pluginAgentCommands => 'Commandes pour les agents';
+
+  @override
   String get pluginSettingNumber => 'Saisissez un nombre';
 
   @override

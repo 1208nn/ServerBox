@@ -1172,6 +1172,7 @@ const id = {
 	settingsPermNetwork: 'membuat permintaan web dari server ini dan mengunduh file ke foldernya sendiri',
 	settingsPermEvents: 'mengetahui saat kontainer dan aplikasi web di server ini berubah, dan saat aturan peringatan terpicu',
 	settingsAppSettings: 'Setelan…',
+	settingsAppAgent: 'Agen…',
 	settingsAppSettingSet: 'Sudah diisi',
 	settingsAppSettingRequired: 'Wajib diisi',
 	settingsAppSettingNumber: 'Masukkan angka',

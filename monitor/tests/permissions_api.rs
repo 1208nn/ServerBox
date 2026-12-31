@@ -473,6 +473,7 @@ async fn a_plaintext_link_only_reads() {
         (Method::POST, "/api/v1/apps/absent/resume", None),
         (Method::GET, "/api/v1/apps/absent/settings", None),
         (Method::PUT, "/api/v1/apps/absent/settings", Some(json!({ "values": {} }))),
+        (Method::PUT, "/api/v1/apps/absent/agent", Some(json!({ "commands": [] }))),
         (Method::POST, "/api/v1/apps/absent/commands/x", Some(json!({ "target": { "tag": "server" } }))),
         (Method::POST, "/api/v1/apps/absent/rollback", Some(json!({ "current_password": common::PASSWORD }))),
     ];

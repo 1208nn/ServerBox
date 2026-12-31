@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route/server_capabilities.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
@@ -16,7 +17,8 @@ import 'package:server_box/data/res/status.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
 import 'package:server_box/view/page/plugin/plugin_settings_sheet.dart';
-import 'package:server_box/view/page/plugin/run.dart';
+import 'package:server_box/view/page/routes.dart';
+import 'package:server_box/view/widget/local_vault_sheet.dart';
 import 'package:server_box/view/widget/plugin_picker_sheet.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 import 'package:server_box/view/widget/server_picker.dart';
@@ -115,7 +117,7 @@ Future<void> showPluginPalette(BuildContext context) async {
   if (picked == null || !context.mounted || LocalVault.isLocked) return;
   switch (picked) {
     case PickedPlugin(:final plugin):
-      await PluginRunPage.route.go(context, args: PluginRunArgs(plugin.id));
+      await AppRoutes.openPluginRun(context, PluginRunArgs(plugin.id));
     case PickedCommand(:final offered):
       await runPluginCommandAnywhere(context, offered);
   }
@@ -276,6 +278,76 @@ void _say(
       ),
     );
   }
+}
+
+/// Which of [plugin]'s commands agents may run, of those it calls fit for one.
+Future<void> showPluginAgentSheet(
+  BuildContext context, {
+  required ffi.PluginInfo plugin,
+}) async {
+  if (plugin.pendingPermissions.isNotEmpty ||
+      plugin.revoked != null ||
+      plugin.tripped != null) {
+    return;
+  }
+  final container = ProviderScope.containerOf(context, listen: false);
+  final service = container.read(pluginServiceProvider);
+  final fit = plugin.commands.where((c) => c.tool != null).toList();
+  final allowed = service.agentCommandsFor(plugin.id).vn;
+  final saved = await context.showSheet<bool>(
+    title: l10n.pluginAgentCommands,
+    child: DisposeWith(
+      notifiers: [allowed],
+      child: SingleChildScrollView(
+        child: allowed.listenVal(
+          (ids) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final command in fit)
+                ListTile(
+                  leading: Icon(
+                    pluginCommandIcon((plugin: plugin, command: command)),
+                  ),
+                  title: Text(command.title),
+                  subtitle: switch (command.description) {
+                    final description? => Text(
+                      description,
+                      style: UIs.text12Grey,
+                    ),
+                    null => null,
+                  },
+                  trailing: SwitchX(
+                    value: ids.contains(command.id),
+                    onChanged: (on) => allowed.value = {
+                      ...ids.where((id) => id != command.id),
+                      if (on) command.id,
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+    actions: Btnx.cancelOk,
+  );
+  if (saved != true || !context.mounted) return;
+  if (!await ensureVaultPersisted(context) || !context.mounted) return;
+  if (container.read(pluginsProvider.exists)) {
+    final live = container.read(pluginsProvider).asData?.value.byId(plugin.id);
+    if (live == null ||
+        live.generation != plugin.generation ||
+        live.wasmDigest != plugin.wasmDigest ||
+        live.pendingPermissions.isNotEmpty ||
+        live.revoked != null ||
+        live.tripped != null) {
+      return;
+    }
+  }
+  service.setAgentCommands(plugin.id, {
+    for (final command in fit)
+      if (allowed.value.contains(command.id)) command.id,
+  });
 }
 
 /// [work] behind a sheet that can cancel it, gone once it is done.

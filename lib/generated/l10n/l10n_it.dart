@@ -6894,6 +6894,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get pluginSettingRequired => 'Obbligatorio';
 
   @override
+  String get pluginAgentCommands => 'Comandi per gli agenti';
+
+  @override
   String get pluginSettingNumber => 'Inserisci un numero';
 
   @override

@@ -211,6 +211,27 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
   }) async => const ffi.PluginCommandAnswer.done();
 
   @override
+  Future<ffi.PluginToolCall> toolCall(
+    String id,
+    String command,
+    String arguments, {
+    String? serverId,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginCommandAnswer> runAgentCommand(
+    String id,
+    String command,
+    String arguments,
+    PluginCancelHandle cancel,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall, {
+    String? serverId,
+    String? locale,
+    BigInt? expectedGeneration,
+    String? expectedWasmDigest,
+  }) async => const ffi.PluginCommandAnswer.done();
+
+  @override
   Future<List<ffi.PluginSetting>> settings(
     String id,
     String stored,

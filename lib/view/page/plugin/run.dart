@@ -19,6 +19,7 @@ import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
+import 'package:server_box/view/page/plugin/plugin_command.dart';
 import 'package:server_box/view/page/plugin/plugin_deps_sheet.dart';
 import 'package:server_box/view/page/plugin/plugin_diagnostics_sheet.dart';
 import 'package:server_box/view/page/plugin/plugin_job_sheet.dart';

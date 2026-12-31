@@ -6912,6 +6912,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get pluginSettingRequired => 'Obligatorio';
 
   @override
+  String get pluginAgentCommands => 'Comandos para agentes';
+
+  @override
   String get pluginSettingNumber => 'Introduce un número';
 
   @override
