@@ -48,6 +48,8 @@ final class _OneWithdrawn implements PluginFfiAdapter {
         hasHooks: false,
         subscribedHooks: const [],
         hasWebUi: false,
+        hasSettings: false,
+        commands: const [],
         hasDependencies: false,
         wasmDigest: '0' * 64,
         sourcePath: '',

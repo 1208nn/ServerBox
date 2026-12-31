@@ -8,10 +8,12 @@
   import { COMPACT_WIDTH } from './geometry'
   import { shellPrefs } from './shellPrefs.svelte'
   import { systemPrefs } from './sys/systemPrefs.svelte'
+  import { commandsOn, shortcutText } from './commands'
   import { menuItemFor } from './shortcuts'
   import { Desk, provideDesk, type MenuItem } from './deskState.svelte'
   import Banner from './shell/Banner.svelte'
   import CalendarPanel from './shell/CalendarPanel.svelte'
+  import CommandDialog from './shell/CommandDialog.svelte'
   import ContextMenu from './shell/ContextMenu.svelte'
   import ControlCenter from './shell/ControlCenter.svelte'
   import DeskIcons from './shell/DeskIcons.svelte'
@@ -207,11 +209,11 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (locked || e.defaultPrevented) return
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
       e.preventDefault()
       desk.panel = null
       desk.spotlight = !desk.spotlight
-    } else if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+    } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ',') {
       e.preventDefault()
       desk.open('serverbox.settings')
     } else if (e.altKey && e.code === 'Backquote') {
@@ -225,12 +227,28 @@
       desk.menu = null
     } else {
       // The session's shortcuts, then the front app's menus by theirs.
-      const item = menuItemFor(e, [{ label: '', items: session() }, ...(desk.activeChrome?.menus ?? [])])
+      const item = menuItemFor(e, [
+        { label: '', items: session() },
+        ...(desk.activeChrome?.menus ?? []),
+        ...(desk.command ? [] : [{ label: '', items: commandItems() }]),
+      ])
       if (item) {
         e.preventDefault()
         item.action()
       }
     }
+  }
+
+  /// Installed apps' commands that ask for keys, after everything that is not
+  /// theirs.
+  function commandItems(): MenuItem[] {
+    return commandsOn(desk.installed, ['global', 'server'])
+      .filter(({ command }) => command.shortcut)
+      .map(({ app, command }) => ({
+        label: command.id,
+        shortcut: shortcutText(command.shortcut!),
+        action: () => (desk.command = { app, command, target: { tag: command.contexts.includes('global') ? 'global' : 'server' } }),
+      }))
   }
 
   /// Lock and log out, as the server menu lists them.
@@ -363,9 +381,20 @@
   {/if}
   <Banner />
   <ContextMenu />
+  {#if desk.command}
+    {#key desk.command}
+      <div class="desk-command"><CommandDialog run={desk.command} /></div>
+    {/key}
+  {/if}
 </div>
 
 <style>
+  /* Over the windows, Spotlight and the panels. */
+  .desk-command {
+    position: absolute;
+    inset: 0;
+    z-index: 100003;
+  }
   .desk-panel-place {
     position: absolute;
     top: 32px;

@@ -50,6 +50,7 @@ import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/panel.dart';
 import 'package:server_box/view/page/monitor/update_agent.dart';
+import 'package:server_box/view/page/plugin/plugin_command.dart';
 import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/routes.dart';
 import 'package:server_box/view/page/server/card/chart_hero.dart';

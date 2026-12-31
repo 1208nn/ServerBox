@@ -420,6 +420,8 @@ void main() {
       hasHooks: false,
       subscribedHooks: const [],
       hasWebUi: false,
+      hasSettings: false,
+      commands: const [],
       hasDependencies: false,
       methods: const [],
       sourcePath: '/tmp/$id.fsba',

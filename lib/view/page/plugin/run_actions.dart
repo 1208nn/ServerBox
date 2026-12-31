@@ -198,6 +198,12 @@ extension _PluginRunActions on _PluginRunPageState {
             trailing: Text(selectedLabel ?? '', style: UIs.text12Grey),
             onTap: () => sheetCtx.popSheet('server'),
           ),
+        if (plugin.hasSettings)
+          ListTile(
+            leading: const Icon(Icons.tune),
+            title: Text(libL10n.setting),
+            onTap: () => sheetCtx.popSheet('settings'),
+          ),
         if (plugin.hasDependencies)
           ListTile(
             leading: const Icon(Icons.inventory_2_outlined),
@@ -292,6 +298,8 @@ extension _PluginRunActions on _PluginRunPageState {
     switch (action) {
       case 'server':
         await _pickServer(plugin);
+      case 'settings':
+        await showPluginSettingsSheet(context, ref, plugin: plugin);
       case 'deps':
         await _openDepsSheet(plugin);
       case 'perms':

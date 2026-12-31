@@ -5009,6 +5009,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get kbAppSettings => 'Abrir configurações';
 
   @override
+  String get kbAppCommands => 'Plugins e comandos';
+
+  @override
   String get kbSettingsSearch => 'Configurações: pesquisar';
 
   @override
@@ -6874,6 +6877,30 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get pluginPermEvents =>
       'Saber quando terminais abrem e fecham, quando seus comandos e transferências de arquivos terminam e quando contêineres mudam, sem o conteúdo';
+
+  @override
+  String get pluginSettingRequired => 'Obrigatório';
+
+  @override
+  String get pluginSettingNumber => 'Digite um número';
+
+  @override
+  String get pluginSettingWhole => 'Digite um número inteiro';
+
+  @override
+  String pluginSettingMin(String min) {
+    return 'No mínimo $min';
+  }
+
+  @override
+  String pluginSettingMax(String max) {
+    return 'No máximo $max';
+  }
+
+  @override
+  String pluginSettingRange(String min, String max) {
+    return 'Entre $min e $max';
+  }
 
   @override
   String get pluginPermProviders =>

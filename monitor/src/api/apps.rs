@@ -50,6 +50,7 @@ use sha2::{Digest, Sha256};
 use crate::apps::Apps;
 use crate::apps::catalog::{DeskCatalog, Listing, Offered, replaces};
 use crate::apps::hooks;
+use crate::apps::settings;
 use crate::apps::sign::{Signer, same_publisher_key, verify};
 use crate::core::app_id;
 use crate::core::blobs::Blobs;
@@ -176,6 +177,13 @@ pub fn check_manifest(m: &Manifest, first_party: bool) -> Result<(), Refusal> {
     }
     if sbm_app_runtime::net::validate_http_allow(&m.http_allow).is_err() {
         return Err(refused("invalidHttpAllow"));
+    }
+    // A `web` app has no backend to read one.
+    if sbm_app_runtime::settings::validate_settings(&m.settings).is_err() || (m.kind == "web" && !m.settings.is_empty()) {
+        return Err(refused("invalidSettings"));
+    }
+    if sbm_app_runtime::commands::validate_commands(&m.commands).is_err() || (m.kind == "web" && !m.commands.is_empty()) {
+        return Err(refused("invalidCommands"));
     }
     if sbm_app_runtime::deps::validate_dependencies(&m.dependencies).is_err() {
         return Err(refused("invalidDependencies"));
@@ -588,7 +596,7 @@ macro_rules! select {
     };
 }
 
-async fn load(db: &sqlx::SqlitePool, id: &str) -> Result<Option<Installed>, sqlx::Error> {
+pub(super) async fn load(db: &sqlx::SqlitePool, id: &str) -> Result<Option<Installed>, sqlx::Error> {
     load_on(db, id).await
 }
 
@@ -683,6 +691,28 @@ async fn admit(db: &mut sqlx::SqliteConnection, apps: &Apps, id: &str, package: 
         return Err(PutError::PublisherKeyChanged);
     }
     Ok(())
+}
+
+/// Whether [newer] is from the same publisher as [older] for keeping state
+/// (settings and secrets) across an upgrade:
+/// - both unsigned,
+/// - identical community publisher key, or
+/// - first-party to first-party (including one-way rotation from a retired
+///   first-party key to an active first-party key).
+///
+/// Replacing an unsigned package with a signed one is treated as a different
+/// publisher so unverified state is forgotten.
+fn same_publisher(newer: Origin<'_>, older: Origin<'_>) -> bool {
+    let same_first_party = match (older.signed_by, newer.signed_by) {
+        (None, None) => true,
+        (Some(old), Some(new)) => {
+            old == new
+                || (sbm_app_runtime::sign::is_installed_first_party_key(old)
+                    && sbm_app_runtime::sign::is_first_party_key(new))
+        }
+        _ => false,
+    };
+    same_first_party && older.publisher_key == newer.publisher_key
 }
 
 /// Whether version [older] of [id] is worth keeping to go back to from [newer]:
@@ -797,9 +827,19 @@ async fn store(
     // What ran until now is kept to go back to. One that never was approved is
     // not worth keeping: the version before it stays, where this package can go
     // back to that.
-    if let Some(old) = previous.as_ref().filter(|old| old.sha256 != package.sha256) {
+    if let Some(old) = &previous {
         let origin = Origin { version: &old.version, signed_by: old.signed_by.as_deref(), publisher_key: old.publisher_key.as_deref() };
-        if old.approved_permissions.is_some() && goes_back(apps, &id, package.origin(), origin) {
+        if !same_publisher(package.origin(), origin) {
+            // What was set, a secret among it, was given to the other one.
+            settings::forget(&mut tx, &id).await?;
+        } else {
+            // If a setting changed between secret and non-secret in the new
+            // version, remove stale rows from the opposite table immediately.
+            settings::scrub_mismatched(&mut tx, &id, &m.settings).await?;
+        }
+        if old.sha256 == package.sha256 {
+            // The same package again: what it replaced stays what it was.
+        } else if old.approved_permissions.is_some() && goes_back(apps, &id, package.origin(), origin) {
             keep_previous(&mut tx, &id).await?;
         } else {
             drop_previous_unless_back(&mut tx, apps, &id, package.origin()).await?;
@@ -1058,6 +1098,9 @@ async fn roll_back(
                 .await
                 .map_err(|e| Some(PutError::from(e)))?
                 .ok_or_else(|| Some(PutError::Internal(format!("rolled back app {id} could not be reloaded"))))?;
+            settings::scrub_mismatched(&mut tx, id, &restored.manifest.settings)
+                .await
+                .map_err(|e| Some(PutError::from(e)))?;
             tx.commit().await.map_err(|e| Some(PutError::from(e)))?;
             Ok(Some((restored, before_backend, after_backend)))
         }
@@ -1314,7 +1357,7 @@ async fn replaced(state: &AppState, app: &Installed, backend: Option<String>) ->
 
 /// Tells [app] of its own [event], detached, pinned to [epoch] so a replacement
 /// landing before the task polls cannot receive it.
-fn tell_own(state: &Arc<AppState>, app: &str, event: HookEvent, epoch: u64) {
+pub(super) fn tell_own(state: &Arc<AppState>, app: &str, event: HookEvent, epoch: u64) {
     let (state, app) = (state.clone(), app.to_string());
     tokio::spawn(async move { hooks::tell_at_epoch(&state, &event, &app, epoch).await });
 }
@@ -1344,7 +1387,8 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
             Ok(backend) => {
                 let missing = backend.missing_permissions(&package.manifest.permissions);
                 let no_ui = !package.files.contains_key("ui/index.html") && !backend.has_native_ui();
-                if !missing.is_empty() || no_ui {
+                let no_commands = !package.manifest.commands.is_empty() && !backend.has_commands();
+                if !missing.is_empty() || no_ui || no_commands {
                     if before.as_deref() != Some(sha.as_str()) {
                         forget_if_unused(state, &sha).await;
                     }
@@ -1353,6 +1397,9 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
                             "missing permissions required by component imports: {}",
                             missing.join(", ")
                         )));
+                    }
+                    if no_commands {
+                        return Err(PutError::InvalidBackend("commands declared and no exported sbm:app/commands".into()));
                     }
                     return Err(PutError::InvalidBackend(
                         "no ui/index.html and no exported sbm:app/ui".into(),
@@ -2145,6 +2192,9 @@ pub async fn remove(
     if let Err(e) = kept {
         return Ok(super::respond::internal(&e));
     }
+    if let Err(e) = settings::forget(&mut tx, &id).await {
+        return Ok(super::respond::internal(&e));
+    }
     let schedules = sqlx::query("DELETE FROM plugin_task_schedule WHERE app_id = ?").bind(id.as_str()).execute(&mut *tx).await;
     if let Err(e) = schedules {
         return Ok(super::respond::internal(&e));
@@ -2379,6 +2429,8 @@ mod tests {
             card_slot: None,
             exec_allow: Vec::new(),
             http_allow: Vec::new(),
+            settings: Vec::new(),
+            commands: Vec::new(),
             dependencies: Vec::new(),
         }
     }
@@ -2704,5 +2756,23 @@ mod tests {
         let m1 = ticket_message("serverbox.cleanup", "abc", 1_700_000_000_000, 1_700_043_200);
         let m2 = ticket_message("serverbox.cleanup", "abc", 1_700_000_001_000, 1_700_043_200);
         assert_ne!(m1, m2);
+    }
+
+    #[test]
+    fn same_publisher_keeps_settings_across_first_party_key_rotation_only() {
+        let active = Origin { version: "2.0.0", signed_by: Some("serverbox-plugin-mldsa87-2026"), publisher_key: None };
+        let retired = Origin { version: "1.0.0", signed_by: Some("serverbox-2026"), publisher_key: None };
+        let unsigned = Origin { version: "1.0.0", signed_by: None, publisher_key: None };
+        let community = Origin { version: "1.0.0", signed_by: None, publisher_key: Some("mldsa87:abc") };
+
+        assert!(same_publisher(active, retired), "retired first-party key rotating to active keeps settings");
+        assert!(same_publisher(active, active));
+        assert!(same_publisher(unsigned, unsigned));
+        assert!(same_publisher(community, community));
+        assert!(!same_publisher(active, unsigned), "unsigned to signed must forget settings");
+        assert!(!same_publisher(community, unsigned), "unsigned to community signed must forget settings");
+        assert!(!same_publisher(active, community), "community to first-party must forget settings");
+        // Rollback eligibility stays stricter: never roll back to a retired key.
+        assert!(!replaces(active.signed_by, retired.signed_by));
     }
 }

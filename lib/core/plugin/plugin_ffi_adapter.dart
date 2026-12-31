@@ -234,6 +234,32 @@ abstract interface class PluginFfiAdapter {
     List<String>? excludedPlugins,
     String? locale,
   });
+
+  /// Runs [command] of plugin [id]; the rest is as for [invokeCancellable].
+  Future<ffi.PluginCommandAnswer> runCommand(
+    String id,
+    String command,
+    ffi.PluginCommandTarget target,
+    String args,
+    PluginCancelHandle cancel,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall, {
+    String? scope,
+    String? targetId,
+    String? locale,
+  });
+
+  /// [id]'s settings form, filled in from [stored], a JSON object.
+  Future<List<ffi.PluginSetting>> settings(
+    String id,
+    String stored,
+    String locale,
+  );
+
+  /// What is wrong with [values], a JSON object, as [id]'s settings.
+  Future<List<ffi.PluginSettingProblem>> checkSettings(
+    String id,
+    String values,
+  );
   Future<int> trimIdleInstances(Duration maxAge);
   Future<bool> hasProbePlugins();
   Future<ffi.PluginProbeBatch?> planSshProbes({
@@ -456,6 +482,66 @@ final class RealPluginFfiAdapter implements PluginFfiAdapter {
     locale: locale,
     hostCall: hostCall,
   );
+
+  @override
+  Future<ffi.PluginCommandAnswer> runCommand(
+    String id,
+    String command,
+    ffi.PluginCommandTarget target,
+    String args,
+    PluginCancelHandle cancel,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall, {
+    String? scope,
+    String? targetId,
+    String? locale,
+  }) async {
+    final _FfiPluginCancelHandle ffiCancel;
+    final bool ownsHandle;
+    if (cancel is _FfiPluginCancelHandle) {
+      ffiCancel = cancel;
+      ownsHandle = false;
+    } else {
+      if (cancel.isCancelled) {
+        throw const ffi.PluginBridgeError.cancelled();
+      }
+      ffiCancel = _FfiPluginCancelHandle(ffi.pluginCancelToken());
+      ownsHandle = true;
+      unawaited(cancel.onCancel.then((_) => ffiCancel.cancel()));
+    }
+    if (!ffiCancel.acquireForFfi()) {
+      if (ownsHandle) ffiCancel.dispose();
+      throw const ffi.PluginBridgeError.cancelled();
+    }
+    try {
+      return await ffi.pluginRunCommand(
+        id: id,
+        command: command,
+        target: target,
+        args: args,
+        scope: scope,
+        targetId: targetId,
+        locale: locale,
+        cancel: ffiCancel.token,
+        hostCall: hostCall,
+      );
+    } finally {
+      ffiCancel.releaseFromFfi();
+      if (ownsHandle) ffiCancel.dispose();
+    }
+  }
+
+  @override
+  Future<List<ffi.PluginSetting>> settings(
+    String id,
+    String stored,
+    String locale,
+  ) => ffi.pluginSettings(id: id, stored: stored, locale: locale);
+
+  @override
+  Future<List<ffi.PluginSettingProblem>> checkSettings(
+    String id,
+    String values,
+  ) => ffi.pluginCheckSettings(id: id, values: values);
 
   @override
   Future<int> trimIdleInstances(Duration maxAge) async {

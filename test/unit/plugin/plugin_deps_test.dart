@@ -153,6 +153,8 @@ ffi.PluginInfo _fakeInfo(String id) => ffi.PluginInfo(
   hasHooks: false,
   subscribedHooks: const [],
   hasWebUi: false,
+  hasSettings: false,
+  commands: const [],
   hasDependencies: true,
   wasmDigest: '0' * 64,
   sourcePath: '/tmp/$id.fsba',

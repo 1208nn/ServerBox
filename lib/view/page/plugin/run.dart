@@ -24,6 +24,7 @@ import 'package:server_box/view/page/plugin/plugin_diagnostics_sheet.dart';
 import 'package:server_box/view/page/plugin/plugin_job_sheet.dart';
 import 'package:server_box/view/page/plugin/plugin_permission_sheet.dart';
 import 'package:server_box/view/page/plugin/plugin_reactive_view.dart';
+import 'package:server_box/view/page/plugin/plugin_settings_sheet.dart';
 import 'package:server_box/view/page/routes.dart' show PluginRunArgs;
 import 'package:server_box/view/widget/actions_sink.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';

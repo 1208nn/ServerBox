@@ -45,6 +45,7 @@ pub mod protocol;
 pub mod admin;
 pub mod audit_log;
 pub mod app_backend;
+pub mod app_settings;
 pub mod apps;
 pub mod live;
 pub mod compress;

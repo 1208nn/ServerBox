@@ -495,6 +495,7 @@ abstract final class PluginBackup {
     var autoUpdate = false;
     var updatedAtMs = 0;
     Map<String, String> cardPlacements = const {};
+    Map<String, Map<String, Object?>> settings = const {};
     if (getIt.isRegistered<SettingStore>()) {
       customCatalogUrls = normalizeCatalogUrls(
         Stores.setting.pluginCustomCatalogUrls.fetch(),
@@ -504,6 +505,7 @@ abstract final class PluginBackup {
       cardPlacements = Map<String, String>.from(
         Stores.setting.pluginCardPlacements.fetch(),
       );
+      settings = Stores.setting.pluginSettings.fetch();
     }
 
     final dismissed = (await tracker.loadDismissed()).toList()..sort();
@@ -535,6 +537,7 @@ abstract final class PluginBackup {
       'customCatalogUrls': customCatalogUrls,
       'autoUpdate': autoUpdate,
       'cardPlacements': cardPlacements,
+      'settings': settings,
       'dismissed': dismissed,
       if (installed.isNotEmpty) 'installed': installed,
       if (storeData.isNotEmpty) 'store': storeData,
@@ -613,6 +616,30 @@ abstract final class PluginBackup {
             next[k] = v;
           }
           Stores.setting.pluginCardPlacements.put(next);
+        }
+      }
+    }
+
+    if (hasSettingStore && applyMeta) {
+      if (!raw.containsKey('settings')) {
+        if (force) {
+          Stores.setting.pluginSettings.put(const {});
+        }
+      } else {
+        final settings = raw['settings'];
+        if (settings is Map) {
+          Stores.setting.pluginSettings.put({
+            for (final MapEntry(:key, :value) in settings.entries)
+              if (key is String && value is Map)
+                key: {
+                  for (final MapEntry(:key, :value) in value.entries)
+                    // As a plugin's own form keeps them; checked again as it
+                    // reads one.
+                    if (key is String &&
+                        (value is String || value is num || value is bool))
+                      key: value,
+                },
+          });
         }
       }
     }

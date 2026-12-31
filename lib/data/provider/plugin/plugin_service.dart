@@ -18,6 +18,7 @@ import 'package:server_box/core/plugin/plugin_catalog.dart';
 import 'package:server_box/core/plugin/plugin_diagnostics.dart';
 import 'package:server_box/core/plugin/plugin_ffi_adapter.dart';
 import 'package:server_box/core/plugin/plugin_http_fetch.dart';
+import 'package:server_box/core/plugin/plugin_settings.dart';
 import 'package:server_box/core/plugin/plugin_store.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/plugin/deps.dart';
@@ -350,9 +351,11 @@ final class PluginService implements PluginDownloadClient {
     ffi.PluginExpectedInstall? expectedState,
   }) async {
     if (!_initialized) await init();
+    final resolvedLocale = resolveHostLocale(locale);
+    final previousById = await _snapshotPluginsById(resolvedLocale);
     final info = await _ffi.installFsba(
       bytes,
-      resolveHostLocale(locale),
+      resolvedLocale,
       approvePermissions: approvePermissions,
       reviewedPermissions: reviewedPermissions,
       reviewedExecAllow: reviewedExecAllow,
@@ -361,6 +364,7 @@ final class PluginService implements PluginDownloadClient {
       initialEnabled: initialEnabled,
       expectedState: expectedState,
     );
+    await _reconcileSettingsAfterReplace(previousById[info.id], info);
     await _bundledTracker?.clearDismissed(info.id);
     if (_bundledDefs.any((d) => d.id == info.id)) {
       // Mark manual/dev-server installs so bundled migration logic never
@@ -493,11 +497,12 @@ final class PluginService implements PluginDownloadClient {
               latestCur != null || await _ffi.hasKnownId(def.id);
           final shouldAutoApprove =
               !hasExistingRecord && !latestAutoGranted.contains(def.id);
-          await _ffi.installFsba(
+          final installed = await _ffi.installFsba(
             bytes,
             locale,
             approvePermissions: shouldAutoApprove,
           );
+          await _reconcileSettingsAfterReplace(latestCur, installed);
           invalidateDependenciesCache(pluginId: def.id);
           invalidateUiSpecCache(pluginId: def.id);
           if (shouldAutoApprove) {
@@ -564,14 +569,17 @@ final class PluginService implements PluginDownloadClient {
     List<String>? reviewedHttpAllow,
   }) async {
     if (!_initialized) await init();
+    final resolvedLocale = resolveHostLocale(locale);
+    final previousById = await _snapshotPluginsById(resolvedLocale);
     final info = await _ffi.mountDevDir(
       dir,
-      resolveHostLocale(locale),
+      resolvedLocale,
       approvePermissions: approvePermissions,
       reviewedPermissions: reviewedPermissions,
       reviewedExecAllow: reviewedExecAllow,
       reviewedHttpAllow: reviewedHttpAllow,
     );
+    await _reconcileSettingsAfterReplace(previousById[info.id], info);
     invalidateDependenciesCache(pluginId: info.id);
     invalidateUiSpecCache(pluginId: info.id);
     return info;
@@ -580,9 +588,69 @@ final class PluginService implements PluginDownloadClient {
   Future<ffi.PluginInfo> reload(String id, {String? locale}) async {
     if (!_initialized) await init();
     final info = await _ffi.reload(id, resolveHostLocale(locale));
+    await _scrubMismatchedSettings(info);
     invalidateDependenciesCache(pluginId: id);
     invalidateUiSpecCache(pluginId: id);
     return info;
+  }
+
+  Future<Map<String, ffi.PluginInfo>> _snapshotPluginsById(
+    String locale,
+  ) async {
+    try {
+      return {for (final p in await _ffi.list(locale)) p.id: p};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static bool _samePluginOrigin(ffi.PluginInfo prev, ffi.PluginInfo next) {
+    if (prev.isDev != next.isDev) return false;
+    if (prev.publisherKey != next.publisherKey) return false;
+    if (prev.signer == next.signer) return true;
+    final oldSigner = prev.signer;
+    final newSigner = next.signer;
+    if (oldSigner == null || newSigner == null) return false;
+    return PluginCatalog.isInstalledFirstPartyKey(oldSigner) &&
+        PluginCatalog.trustedFirstPartyKeys.contains(newSigner);
+  }
+
+  Future<void> _reconcileSettingsAfterReplace(
+    ffi.PluginInfo? prev,
+    ffi.PluginInfo next,
+  ) async {
+    if (prev != null && !_samePluginOrigin(prev, next)) {
+      if (await PluginSettings.remove(next.id)) {
+        PluginBackup.touchUpdatedAt();
+      }
+      return;
+    }
+    await _scrubMismatchedSettings(next);
+  }
+
+  Future<void> _scrubMismatchedSettings(ffi.PluginInfo info) async {
+    if (!info.hasSettings) return;
+    try {
+      final fields = await _ffi.settings(info.id, '{}', 'en');
+      final secretKeys = <String>{};
+      final valueKeys = <String>{};
+      for (final field in fields) {
+        if (field.kind is ffi.PluginSettingKind_Secret) {
+          secretKeys.add(field.key);
+        } else {
+          valueKeys.add(field.key);
+        }
+      }
+      if (await PluginSettings.scrubMismatched(
+        info.id,
+        secretKeys: secretKeys,
+        valueKeys: valueKeys,
+      )) {
+        PluginBackup.touchUpdatedAt();
+      }
+    } catch (_) {
+      // Best-effort cleanup; ignore when runtime cannot query settings yet.
+    }
   }
 
   /// Takes in the official catalog's list of withdrawn plugins ([raw], its
@@ -614,6 +682,7 @@ final class PluginService implements PluginDownloadClient {
       resolveHostLocale(locale),
       expectedVersion: expectedVersion,
     );
+    await _scrubMismatchedSettings(info);
     invalidateDependenciesCache(pluginId: id);
     invalidateDependenciesCache(pluginId: info.id);
     invalidateUiSpecCache(pluginId: id);
@@ -678,7 +747,55 @@ final class PluginService implements PluginDownloadClient {
       rethrow;
     }
     await _store?.deletePlugin(id);
+    await PluginSettings.remove(id);
     PluginBackup.touchUpdatedAt();
+  }
+
+  /// [id]'s settings form as it is filled in now, and the secrets that are set.
+  Future<({List<ffi.PluginSetting> fields, Set<String> secrets})> settingsOf(
+    String id, {
+    String? locale,
+  }) async {
+    if (!_initialized) await init();
+    final fields = await _ffi.settings(
+      id,
+      jsonEncode(PluginSettings.of(id)),
+      resolveHostLocale(locale),
+    );
+    final secrets = fields.any((f) => f.kind is ffi.PluginSettingKind_Secret)
+        ? (await PluginSettings.secretsOf(id)).keys.toSet()
+        : const <String>{};
+    return (fields: fields, secrets: secrets);
+  }
+
+  /// Keeps [values] as [id]'s settings, a null taking one back to its default:
+  /// all of them, or none when any has a problem. Settings not in it stay.
+  Future<({List<ffi.PluginSettingProblem> problems, List<String> changed})>
+  saveSettings(String id, Map<String, Object?> values) async {
+    if (!_initialized) await init();
+    final problems = await _ffi.checkSettings(id, jsonEncode(values));
+    if (problems.isNotEmpty) {
+      return (problems: problems, changed: const <String>[]);
+    }
+    final secret = {
+      for (final field in await _ffi.settings(id, '{}', 'en'))
+        if (field.kind is ffi.PluginSettingKind_Secret) field.key,
+    };
+    final changed = await PluginSettings.put(
+      id,
+      values: {
+        for (final MapEntry(:key, :value) in values.entries)
+          if (!secret.contains(key))
+            key: value is String && value.isEmpty ? null : value,
+      },
+      secrets: {
+        for (final MapEntry(:key, :value) in values.entries)
+          if (secret.contains(key))
+            key: value is String && value.isNotEmpty ? value : null,
+      },
+    );
+    if (changed.isNotEmpty) PluginBackup.touchUpdatedAt();
+    return (problems: problems, changed: changed);
   }
 
   /// Returns the allowed server IDs for [pluginId], or `null` when all servers
@@ -782,6 +899,73 @@ final class PluginService implements PluginDownloadClient {
     String? serverId,
     String? locale,
     PluginSudoPrompt? sudoPrompt,
+  }) => _recorded(
+    container: container,
+    pluginId: pluginId,
+    serverId: serverId,
+    entryPoint: '${kind.name}.$method',
+    sudoPrompt: sudoPrompt,
+    call: (hostCall) => _ffi.invoke(
+      ffi.PluginInvokeRequest(
+        pluginId: pluginId,
+        kind: kind,
+        method: method,
+        argsJson: jsonEncode(args),
+        scope: _residentScopeFor(container, serverId),
+        targetId: serverId,
+        locale: resolveHostLocale(locale),
+      ),
+      hostCall,
+    ),
+  );
+
+  PluginCancelHandle createCancelHandle() => _ffi.createCancelHandle();
+
+  /// Runs [command] of [pluginId] on [target], of server [serverId] when it has
+  /// one, until it answers or [cancel] is.
+  Future<ffi.PluginCommandAnswer> runCommand({
+    required ProviderContainer container,
+    required String pluginId,
+    required String command,
+    required ffi.PluginCommandTarget target,
+    required PluginCancelHandle cancel,
+    Map<String, Object?> args = const {},
+    String? serverId,
+    String? locale,
+    PluginSudoPrompt? sudoPrompt,
+  }) => _recorded(
+    container: container,
+    pluginId: pluginId,
+    serverId: serverId,
+    entryPoint: 'command.$command',
+    sudoPrompt: sudoPrompt,
+    cancel: cancel,
+    call: (hostCall) => _ffi.runCommand(
+      pluginId,
+      command,
+      target,
+      jsonEncode(args),
+      cancel,
+      hostCall,
+      scope: _residentScopeFor(container, serverId),
+      targetId: serverId,
+      locale: resolveHostLocale(locale),
+    ),
+  );
+
+  /// Makes [call], refused for a server [pluginId] is kept from, and records
+  /// how it went.
+  Future<T> _recorded<T>({
+    required ProviderContainer container,
+    required String pluginId,
+    required String? serverId,
+    required String entryPoint,
+    required Future<T> Function(
+      FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+    )
+    call,
+    PluginSudoPrompt? sudoPrompt,
+    PluginCancelHandle? cancel,
   }) async {
     if (serverId != null &&
         serverId.isNotEmpty &&
@@ -792,7 +976,7 @@ final class PluginService implements PluginDownloadClient {
       diagnostics.recordCall(
         pluginId: pluginId,
         serverId: serverId,
-        entryPoint: '${kind.name}.$method',
+        entryPoint: entryPoint,
         durationMs: 0,
         errorKind: err.runtimeType.toString(),
       );
@@ -800,41 +984,32 @@ final class PluginService implements PluginDownloadClient {
     }
     if (!_initialized) await init();
     final startTargetIdentity = targetIdentityFor(container, serverId);
-    final req = ffi.PluginInvokeRequest(
-      pluginId: pluginId,
-      kind: kind,
-      method: method,
-      argsJson: jsonEncode(args),
-      scope: _residentScopeFor(container, serverId),
-      targetId: serverId,
-      locale: resolveHostLocale(locale),
-    );
     final sw = Stopwatch()..start();
     final hostCalls = <String, int>{};
     String? errorKind;
     try {
-      return await _ffi.invoke(
-        req,
-        (call) => handleHostCall(
+      return await call(
+        (hostCall) => handleHostCall(
           container: container,
           pluginId: pluginId,
           serverId: serverId,
-          call: call,
+          call: hostCall,
           sudoPrompt: sudoPrompt,
+          cancel: cancel,
           hostCallCounts: hostCalls,
           expectedTargetIdentity: startTargetIdentity,
         ),
       );
     } catch (e) {
       errorKind = e.runtimeType.toString();
-      _emitDevLog(pluginId, 'error', '${kind.name}.$method failed: $e');
+      _emitDevLog(pluginId, 'error', '$entryPoint failed: $e');
       rethrow;
     } finally {
       sw.stop();
       diagnostics.recordCall(
         pluginId: pluginId,
         serverId: serverId,
-        entryPoint: '${kind.name}.$method',
+        entryPoint: entryPoint,
         durationMs: sw.elapsedMilliseconds,
         errorKind: errorKind,
         hostCalls: hostCalls,
@@ -979,7 +1154,8 @@ final class PluginService implements PluginDownloadClient {
       ffi.PluginHookEvent_AppBackground() ||
       ffi.PluginHookEvent_PluginEnabled() ||
       ffi.PluginHookEvent_PluginUpdated() ||
-      ffi.PluginHookEvent_PluginDisabling() => () => false,
+      ffi.PluginHookEvent_PluginDisabling() ||
+      ffi.PluginHookEvent_SettingsChanged() => () => false,
       // A terminal or a transfer has a connection of its own, which says
       // nothing of the one commands go over.
       ffi.PluginHookEvent_SessionOpened() ||

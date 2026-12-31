@@ -15,6 +15,7 @@ import 'package:server_box/core/local/device.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/plugin/plugin_diagnostics.dart';
 import 'package:server_box/core/plugin/plugin_ffi_adapter.dart';
+import 'package:server_box/core/plugin/plugin_settings.dart';
 import 'package:server_box/core/plugin/plugin_store.dart';
 import 'package:server_box/core/route/failures.dart'
     show RouteConfigurationException;
@@ -78,6 +79,7 @@ final class PluginCapabilityBridge {
     ffi.PluginHostCall_ScheduleList() ||
     ffi.PluginHostCall_ScheduleSet() ||
     ffi.PluginHostCall_ScheduleRunNow() => 'schedule',
+    ffi.PluginHostCall_SettingGet() => 'settings',
   };
 
   /// Services a single host capability call from a running Wasm plugin.
@@ -253,6 +255,21 @@ final class PluginCapabilityBridge {
           _log.warning('Plugin store usage failed for $pluginId: $e', e, s);
           return ffi.PluginHostReply.internal(detail: e.toString());
         }
+
+      case ffi.PluginHostCall_SettingGet(:final key, :final secret):
+        final Object? value;
+        try {
+          value = secret
+              ? (await PluginSettings.secretsOf(pluginId))[key]
+              : PluginSettings.of(pluginId)[key];
+        } catch (e, s) {
+          // The keychain's own words are of no use to the plugin.
+          _log.warning('Reading a setting of $pluginId failed', e, s);
+          return const ffi.PluginHostReply.unavailable(detail: 'settings');
+        }
+        return ffi.PluginHostReply.optionalBytes(
+          value: value == null ? null : utf8.encode(jsonEncode(value)),
+        );
 
       case ffi.PluginHostCall_Exec(:final script, :final stdin):
         return handleExec(

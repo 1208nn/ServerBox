@@ -18,6 +18,7 @@ import 'package:server_box/data/res/url.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
 import 'package:server_box/view/page/plugin/plugin_card.dart';
+import 'package:server_box/view/page/plugin/plugin_command.dart';
 import 'package:server_box/view/page/plugin/plugin_dev_server_sheet.dart';
 import 'package:server_box/view/page/plugin/plugin_permission_sheet.dart';
 import 'package:server_box/view/page/plugin/run.dart';
@@ -200,6 +201,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     required bool poolEmpty,
     required bool catalogLoading,
     required Object devServer,
+    required bool hasCommands,
     required List<Widget> normalActions,
   }) {
     if (!identical(_headerController, controller)) {
@@ -228,6 +230,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
       _togglingIds.isNotEmpty,
       catalogLoading,
       devServer,
+      hasCommands,
       _tab,
       Localizations.localeOf(context),
     );
@@ -294,11 +297,23 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
         pool.isNotEmpty && effectiveSelected.length == pool.length;
     final busy = _busy || catalog.loading;
 
+    final hasCommands =
+        data?.commandsIn(const {
+          ffi.PluginCommandContext.global,
+          ffi.PluginCommandContext.server,
+        }).isNotEmpty ??
+        false;
     final normalActions = [
       if (busy)
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 11),
           child: LoadingRing.inline,
+        ),
+      if (hasCommands)
+        _headerIconBtn(
+          icon: const Icon(Icons.bolt_outlined),
+          text: l10n.kbAppCommands,
+          onTap: () => showPluginPalette(context),
         ),
       _headerIconBtn(
         icon: const Icon(Icons.checklist_outlined),
@@ -341,6 +356,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
         poolEmpty: pool.isEmpty,
         catalogLoading: catalog.loading,
         devServer: devServer,
+        hasCommands: hasCommands,
         normalActions: normalActions,
       );
     }
